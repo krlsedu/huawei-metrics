@@ -8,7 +8,7 @@ services:
     environment:
       HUAWEI_HOST: 192.168.3.1
       HUAWEI_USER: admin
-      HUAWEI_PASSWORD: changeme
+      HUAWEI_PASSWORD: senha
     restart: always
     ports:
       - "5000:5000"
