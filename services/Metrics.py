@@ -1,198 +1,653 @@
-import time
 import datetime
-import decimal
 import json
+import math
+import time
+from typing import Any, Dict, List, Optional, Tuple
 
 
-class Encoder(json.JSONEncoder):
-    def default(self, obj):
-        if isinstance(obj, decimal.Decimal):
-            return float(obj)
-        if isinstance(obj, datetime.datetime):
-            return obj.strftime('%Y-%m-%d %H:%M:%S.%f')
-        if isinstance(obj, datetime.date):
-            return obj.strftime('%Y-%m-%d')
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    if value is None or value == "":
+        return default
+    try:
+        parsed = float(value)
+        if math.isnan(parsed) or math.isinf(parsed):
+            return default
+        return parsed
+    except (TypeError, ValueError):
+        return default
 
 
-class PrometheusMetric:
-    def __init__(self, name, description):
-        self.name = name
-        self.description = description
-        self.types = {}
-        self.values = {}
-        self.timestamps = {}
-        self.hosts = {}
-        self.directions = {}
-        self.is_valid = True
-        self.current_scrape = 0  # Initializes the current scraping round
+def _safe_int(value: Any, default: Optional[int] = None) -> Optional[int]:
+    if value is None or value == "":
+        return default
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default
 
-    def to_metric(self, text):
-        json_array = json.loads(text)
 
-        # Records the exact time of this scrape (in seconds)
-        self.current_scrape = time.time_ns() // 1000000000
+def _escape_prom_label(value: Any) -> str:
+    text = "" if value is None else str(value)
+    return text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
-        for json_item in json_array:
-            host_ = json_item.get('ActualName', '')
-            if host_ == "":
-                host_ = json_item.get('HostName', '')
 
-            id_ = json_item.get('ID', 'no_id')
-            # Replace - with _ and . with _
-            id_ = id_.replace("-", "_").replace(".", "_")
+def _format_labels(labels: Dict[str, Any]) -> str:
+    if not labels:
+        return ""
+    parts = [f'{k}="{_escape_prom_label(v)}"' for k, v in labels.items()]
+    return "{" + ", ".join(parts) + "}"
 
-            if host_ == "":
-                host_ = f"Unknown_{id_}"
 
-            tx = float(json_item.get('TxKBytes', 0))
-            rx = float(json_item.get('RxKBytes', 0))
+def extract_rssi(host_item: Dict[str, Any]) -> Tuple[Optional[int], Optional[int]]:
+    """Extract (rssi_dbm, signal_quality) for a Wi-Fi client.
 
-            self.add(id_, "tx", tx, host_)
-            self.add(id_, "rx", rx, host_)
+    On Huawei HarmonyOS Mesh+, clients on the primary router report negative
+    `staRssi` (dBm) and positive `rssi` (0-100 quality). Clients on satellite
+    nodes often report `staRssi == 0` while `rssi` still reflects signal
+    quality (~ dBm + 100). LAN devices report 0 for both and return (None, None).
+    """
+    interface = str(host_item.get("InterfaceType") or "").strip()
+    if not interface or interface.upper() in ("LAN", "ETHERNET", "WAN"):
+        return None, None
 
-    def add(self, label, direction, value, host=None):
-        # Gets the timestamp of the current round
-        ns = self.current_scrape
+    sta_rssi = _safe_int(host_item.get("staRssi"))
+    signal_quality = _safe_int(host_item.get("rssi"))
 
-        # --- WAN DEVIATION ---
-        if host == "Wan":
-            rate_label = f"{label}_{direction}_rate"
-            sum_label = f"{label}_{direction}_sum"
-            count_label = f"{label}_{direction}_count"
+    quality_out = signal_quality if (signal_quality is not None and signal_quality > 0) else None
 
-            if rate_label in self.timestamps:
-                delta_time = ns - self.timestamps[rate_label]
-                estimated_traffic = value * delta_time
-            else:
-                estimated_traffic = 0
+    if sta_rssi is not None and sta_rssi < 0:
+        rssi_dbm: Optional[int] = sta_rssi
+    elif quality_out is not None:
+        rssi_dbm = quality_out - 100
+    else:
+        rssi_dbm = None
 
-            # Update Rate (Speed)
-            self.values[rate_label] = value
-            self.timestamps[rate_label] = ns
-            self.hosts[rate_label] = host
-            self.directions[rate_label] = direction
+    return rssi_dbm, quality_out
 
-            # Update Sum (Total accumulated)
-            self.values[sum_label] = self.values.get(sum_label, 0) + estimated_traffic
-            self.timestamps[sum_label] = ns
-            self.hosts[sum_label] = host
-            self.directions[sum_label] = direction
 
-            # Update Count (Exact traffic in this interval)
-            self.values[count_label] = estimated_traffic
-            self.timestamps[count_label] = ns
-            self.hosts[count_label] = host
-            self.directions[count_label] = direction
+def resolve_host_name(host_item: Dict[str, Any]) -> Tuple[str, str]:
+    """Return (display_name, normalized_device_key) for a HostInfo record."""
+    actual_name = str(host_item.get("ActualName") or "").strip()
+    host_name = str(host_item.get("HostName") or "").strip()
+    name = actual_name or host_name
 
-            return
+    mac = str(host_item.get("MACAddress") or "").strip().upper()
+    raw_id = str(host_item.get("ID") or mac or "no_id").strip()
+    device_key = raw_id.replace("-", "_").replace(".", "_").replace(":", "_")
 
-        # --- LAN LOGIC ---
-        sum_ = f"{label}_{direction}_sum"
-        count_ = f"{label}_{direction}_count"
-        rate_ = f"{label}_{direction}_rate"
+    if not name:
+        name = f"Unknown_{device_key}"
+    return name, device_key
 
-        value_ = self.values.get(sum_)
 
-        if value_ is None:
-            # First reading of the device
-            self.values[count_] = 0
-            self.values[sum_] = value
-            self.values[rate_] = 0.0
+def parse_mesh_topology(
+    topology_data: List[Dict[str, Any]],
+    hosts_data: List[Dict[str, Any]],
+    primary_name: str = "primary",
+) -> Tuple[Dict[str, str], List[Dict[str, Any]]]:
+    """Parse `/api/device/topology` + `/api/system/HostInfo` into Mesh node metadata.
 
-            self.timestamps[sum_] = ns
-            self.timestamps[count_] = ns
-            self.timestamps[rate_] = ns
+    Returns:
+        mac_to_node: mapping of uppercase client MAC -> mesh node display name
+        mesh_nodes: list of structured node dicts (primary + all satellites)
+    """
+    hosts_by_mac: Dict[str, Dict[str, Any]] = {}
+    for item in hosts_data or []:
+        mac = str(item.get("MACAddress") or "").strip().upper()
+        if mac:
+            hosts_by_mac[mac] = item
 
-            # Tag host and direction in all three variables
-            for l in [sum_, count_, rate_]:
-                self.hosts[l] = host
-                self.directions[l] = direction
-        else:
-            if value == value_:
-                # Value hasn't changed, exit function without updating date!
-                return
-            else:
-                # Router updated the data
-                delta_time = ns - self.timestamps.get(sum_, ns)
+    primary_mac = ""
+    for entry in topology_data or []:
+        if "routerSelf" in entry:
+            primary_mac = str(entry.get("MACAddress") or "").strip().upper()
+            break
 
-                # Delta between old and new reading
-                self.values[count_] = value - value_
+    mac_to_node: Dict[str, str] = {}
+    nodes_by_name: Dict[str, Dict[str, Any]] = {
+        primary_name: {
+            "name": primary_name,
+            "role": "primary",
+            "mac": primary_mac,
+            "online": True,
+            "backhaul_interface": "WAN",
+            "backhaul_rssi_dbm": None,
+            "active_clients": 0,
+            "clients": [],
+        }
+    }
+    seen_satellite_macs = set()
 
-                if delta_time > 0:
-                    self.values[rate_] = (value - value_) / delta_time
-                else:
-                    self.values[rate_] = 0.0
-
-                self.values[sum_] = value
-
-                # Update timestamp since there was traffic
-                self.timestamps[sum_] = ns
-                self.timestamps[count_] = ns
-                self.timestamps[rate_] = ns
-
-    def format(self):
-        result = []
-        for label, value in self.values.items():
-            host_ = self.hosts[label]
-            direction_ = self.directions[label]
-            if label.endswith("_rate"):
-                result.append(f'#HELP {self.name} {self.description} - gauge')
-                result.append(
-                    f'huawei_{self.name}_rate{{host="{host_}", direction="{direction_}", unit="Kbps"}} {value * 8}')
-            elif label.endswith("_count"):
-                result.append(f'#HELP {self.name} {self.description} - counter')
-                result.append(
-                    f'huawei_{self.name}_count{{host="{host_}", direction="{direction_}",unit="KBytes"}} {value}')
-            else:
-                result.append(f'#HELP {self.name} {self.description} - sum')
-                result.append(
-                    f'huawei_{self.name}_sum{{host="{host_}", direction="{direction_}",unit="KBytes"}} {value}')
-        result = '\n'.join(result)
-        return result
-
-    def format_as_json(self):
-        # Exact time of this batch of metrics (maintaining UTC standard)
-        now = datetime.datetime.now(datetime.timezone.utc)
-
-        # Temporary dictionary to group things
-        grouped_data = {}
-
-        for label, value in self.values.items():
-            # FILTER: Only get metrics stamped in the current round
-            if self.timestamps.get(label) != getattr(self, 'current_scrape', 0):
+    def _walk(entries: List[Dict[str, Any]], parent_node: str) -> None:
+        for entry in entries or []:
+            if "routerSelf" in entry:
+                continue
+            mac = str(entry.get("MACAddress") or "").strip().upper()
+            if not mac:
                 continue
 
-            # Get host and direction (tx or rx)
-            host_ = self.hosts.get(label, "Unknown")
-            direction_ = self.directions.get(label, "")
+            host_info = hosts_by_mac.get(mac, {})
+            children = entry.get("ConnectedDevices") or []
+            is_satellite = (
+                str(entry.get("HiLinkType") or "") == "Device"
+                or bool(host_info.get("IsSlave"))
+                or bool(children)
+            )
 
-            # If the host is not in our dictionary yet, create a space for it
-            if host_ not in grouped_data:
-                grouped_data[host_] = {}
+            if is_satellite:
+                sat_name = (
+                    str(host_info.get("ActualName") or "").strip()
+                    or str(host_info.get("HostName") or "").strip()
+                    or mac
+                )
+                sat_online = bool(entry.get("Active")) if entry.get("Active") is not None else bool(host_info.get("Active"))
+                rssi_dbm, _ = extract_rssi(host_info)
+                seen_satellite_macs.add(mac)
+                mac_to_node[mac] = parent_node
 
-            # Set the key name that will be inside the JSON and adjust math
-            if label.endswith("_rate"):
-                key = f"{direction_}_rate_kbps"
-                val = value * 8
-            elif label.endswith("_count"):
-                key = f"{direction_}_interval_traffic_kb"
-                val = value
+                nodes_by_name[sat_name] = {
+                    "name": sat_name,
+                    "role": "satellite",
+                    "mac": mac,
+                    "parent_node": parent_node,
+                    "online": sat_online,
+                    "backhaul_interface": str(host_info.get("InterfaceType") or "unknown"),
+                    "backhaul_rssi_dbm": rssi_dbm,
+                    "active_clients": 0,
+                    "clients": [],
+                }
+                _walk(children, sat_name)
             else:
-                key = f"{direction_}_total_accumulated_kb"
-                val = value
+                mac_to_node[mac] = parent_node
 
-            # Put the data inside the host's dictionary
-            grouped_data[host_][key] = val
+    _walk(topology_data or [], primary_name)
 
-        # Transform this group into an array of dictionaries for insertion
-        result = []
-        for host, data_dict in grouped_data.items():
-            if data_dict:  # Ensures empty hosts aren't sent
-                result.append({
-                    "timestamp": now,
-                    "host": host,
-                    # json.dumps generates the string for the 'data' column
-                    "data": json.dumps(data_dict)
-                })
+    # Also include offline satellites present in HostInfo (IsSlave=True) even if absent from topology
+    for mac, host_info in hosts_by_mac.items():
+        if bool(host_info.get("IsSlave")) and mac not in seen_satellite_macs:
+            sat_name = (
+                str(host_info.get("ActualName") or "").strip()
+                or str(host_info.get("HostName") or "").strip()
+                or mac
+            )
+            rssi_dbm, _ = extract_rssi(host_info)
+            nodes_by_name[sat_name] = {
+                "name": sat_name,
+                "role": "satellite",
+                "mac": mac,
+                "parent_node": primary_name,
+                "online": bool(host_info.get("Active")),
+                "backhaul_interface": str(host_info.get("InterfaceType") or "unknown"),
+                "backhaul_rssi_dbm": rssi_dbm,
+                "active_clients": 0,
+                "clients": [],
+            }
 
-        return result
+    # Populate active clients per node
+    for item in hosts_data or []:
+        if item.get("Active") is not True:
+            continue
+        if bool(item.get("IsSlave")):
+            continue
+        mac = str(item.get("MACAddress") or "").strip().upper()
+        node_name = mac_to_node.get(mac, primary_name)
+        if node_name not in nodes_by_name:
+            node_name = primary_name
+        host_name, _ = resolve_host_name(item)
+        rssi_dbm, signal_quality = extract_rssi(item)
+        nodes_by_name[node_name]["active_clients"] += 1
+        nodes_by_name[node_name]["clients"].append(
+            {
+                "host": host_name,
+                "mac": mac,
+                "ip": str(item.get("IPAddress") or ""),
+                "interface": str(item.get("InterfaceType") or "unknown"),
+                "rssi_dbm": rssi_dbm,
+                "signal_quality": signal_quality,
+                "is_guest": bool(item.get("IsGuest")),
+            }
+        )
+
+    return mac_to_node, list(nodes_by_name.values())
+
+
+class MetricsCollector:
+    """Stateful, counter-reset-safe metrics processor for Prometheus and ClickHouse."""
+
+    def __init__(self, metric_name: str = "network_traffic"):
+        self.metric_name = metric_name
+        # Previous readings per (device_key, direction) -> (sum_kb, timestamp_seconds)
+        self._prev_state: Dict[Tuple[str, str], Tuple[float, float]] = {}
+
+    def _compute_lan_counter(
+        self,
+        device_key: str,
+        direction: str,
+        current_kb: float,
+        now_ts: float,
+    ) -> Tuple[float, float, float]:
+        """Compute (rate_kbs, interval_kb, total_kb) with counter-reset protection."""
+        value = max(0.0, current_kb)
+        key = (device_key, direction)
+        prev = self._prev_state.get(key)
+
+        if prev is None:
+            rate_kbs = 0.0
+            interval_kb = 0.0
+        else:
+            prev_val, prev_ts = prev
+            delta_time = now_ts - prev_ts
+            if value < prev_val:
+                # Counter reset (router reboot or client reconnect): never emit negative delta/rate
+                interval_kb = 0.0
+                rate_kbs = 0.0
+            elif value == prev_val:
+                interval_kb = 0.0
+                rate_kbs = 0.0
+            else:
+                interval_kb = value - prev_val
+                rate_kbs = (interval_kb / delta_time) if delta_time > 0 else 0.0
+
+        self._prev_state[key] = (value, now_ts)
+        return rate_kbs, interval_kb, value
+
+    def _compute_wan_bandwidth(
+        self,
+        device_key: str,
+        direction: str,
+        bandwidth_kbs: float,
+        now_ts: float,
+    ) -> Tuple[float, float, float]:
+        """Compute (rate_kbs, interval_kb, total_kb) for WAN instant bandwidth."""
+        rate_kbs = max(0.0, bandwidth_kbs)
+        key = (device_key, direction)
+        prev = self._prev_state.get(key)
+
+        if prev is None:
+            interval_kb = 0.0
+            total_kb = 0.0
+        else:
+            prev_total, prev_ts = prev
+            delta_time = max(0.0, now_ts - prev_ts)
+            interval_kb = rate_kbs * delta_time
+            total_kb = prev_total + interval_kb
+
+        self._prev_state[key] = (total_kb, now_ts)
+        return rate_kbs, interval_kb, total_kb
+
+    def process_scrape(
+        self,
+        raw_data: Dict[str, Any],
+        scrape_duration: float = 0.0,
+        now_ts: Optional[float] = None,
+        now_dt: Optional[datetime.datetime] = None,
+    ) -> Dict[str, Any]:
+        """Process a full router scrape into Prometheus text, ClickHouse rows, JSON and Mesh topology."""
+        ts = float(now_ts if now_ts is not None else time.time())
+        dt = now_dt if now_dt is not None else datetime.datetime.now(datetime.timezone.utc)
+
+        hosts = raw_data.get("hosts") or []
+        wan = raw_data.get("wan") or {}
+        topology = raw_data.get("topology") or []
+        wandetect = raw_data.get("wandetect") or {}
+        deviceinfo = raw_data.get("deviceinfo") or {}
+
+        primary_name = (
+            str(deviceinfo.get("FriendlyName") or "").strip()
+            or str(deviceinfo.get("DeviceName") or "").strip()
+            or "primary"
+        )
+
+        mac_to_node, mesh_nodes = parse_mesh_topology(topology, hosts, primary_name=primary_name)
+
+        online_count = 0
+        offline_count = 0
+        active_records: List[Dict[str, Any]] = []
+        active_keys = set()
+
+        for item in hosts:
+            if item.get("Active") is True:
+                online_count += 1
+            else:
+                offline_count += 1
+                continue
+
+            host_name, device_key = resolve_host_name(item)
+            mac = str(item.get("MACAddress") or "").strip().upper()
+            ip = str(item.get("IPAddress") or "").strip()
+            interface = str(item.get("InterfaceType") or "").strip() or "unknown"
+            mesh_node = mac_to_node.get(mac, primary_name)
+            rssi_dbm, signal_quality = extract_rssi(item)
+
+            tx_kb = _safe_float(item.get("TxKBytes"), 0.0)
+            rx_kb = _safe_float(item.get("RxKBytes"), 0.0)
+
+            tx_rate, tx_count, tx_sum = self._compute_lan_counter(device_key, "tx", tx_kb, ts)
+            rx_rate, rx_count, rx_sum = self._compute_lan_counter(device_key, "rx", rx_kb, ts)
+
+            active_keys.add((device_key, "tx"))
+            active_keys.add((device_key, "rx"))
+
+            active_records.append(
+                {
+                    "device_key": device_key,
+                    "host": host_name,
+                    "mac": mac,
+                    "ip": ip,
+                    "mesh_node": mesh_node,
+                    "interface": interface,
+                    "rssi": rssi_dbm,
+                    "signal_quality": signal_quality,
+                    "active": True,
+                    "is_guest": bool(item.get("IsGuest")),
+                    "is_hilink": bool(item.get("HiLinkDevice")),
+                    "phy_mode": str(item.get("phyMode") or ""),
+                    "link_rate_mbps": _safe_int(item.get("rate"), 0),
+                    "tx_rate_kbps": tx_rate * 8.0,
+                    "rx_rate_kbps": rx_rate * 8.0,
+                    "tx_interval_traffic_kb": tx_count,
+                    "rx_interval_traffic_kb": rx_count,
+                    "tx_total_accumulated_kb": tx_sum,
+                    "rx_total_accumulated_kb": rx_sum,
+                }
+            )
+
+        # Synthetic WAN record (strict backward compatibility with host="Wan")
+        if wan:
+            wan_key = "wan_port_internet"
+            up_kbs = _safe_float(wan.get("UpBandwidth"), 0.0)
+            down_kbs = _safe_float(wan.get("DownBandwidth"), 0.0)
+            tx_rate, tx_count, tx_sum = self._compute_wan_bandwidth(wan_key, "tx", up_kbs, ts)
+            rx_rate, rx_count, rx_sum = self._compute_wan_bandwidth(wan_key, "rx", down_kbs, ts)
+            active_keys.add((wan_key, "tx"))
+            active_keys.add((wan_key, "rx"))
+
+            active_records.append(
+                {
+                    "device_key": wan_key,
+                    "host": "Wan",
+                    "mac": "",
+                    "ip": "",
+                    "mesh_node": primary_name,
+                    "interface": "WAN",
+                    "rssi": None,
+                    "signal_quality": None,
+                    "active": True,
+                    "is_guest": False,
+                    "is_hilink": False,
+                    "phy_mode": "",
+                    "link_rate_mbps": 0,
+                    "tx_rate_kbps": tx_rate * 8.0,
+                    "rx_rate_kbps": rx_rate * 8.0,
+                    "tx_interval_traffic_kb": tx_count,
+                    "rx_interval_traffic_kb": rx_count,
+                    "tx_total_accumulated_kb": tx_sum,
+                    "rx_total_accumulated_kb": rx_sum,
+                }
+            )
+
+        # Prune state for disconnected clients so reconnects start cleanly without bogus deltas
+        stale_keys = [k for k in self._prev_state if k not in active_keys]
+        for k in stale_keys:
+            del self._prev_state[k]
+
+        # Ensure Prometheus label uniqueness if two distinct active devices share (host, mesh_node, interface)
+        seen_label_combos: Dict[Tuple[str, str, str], int] = {}
+        for rec in active_records:
+            combo = (rec["host"], rec["mesh_node"], rec["interface"])
+            count = seen_label_combos.get(combo, 0)
+            if count > 0:
+                suffix = rec["mac"][-5:].replace(":", "") if rec["mac"] else str(count)
+                rec["prom_host"] = f"{rec['host']}_{suffix}"
+            else:
+                rec["prom_host"] = rec["host"]
+            seen_label_combos[combo] = count + 1
+
+        prometheus_text = self._format_prometheus(
+            active_records=active_records,
+            mesh_nodes=mesh_nodes,
+            online_count=online_count,
+            offline_count=offline_count,
+            deviceinfo=deviceinfo,
+            wan=wan,
+            wandetect=wandetect,
+            scrape_duration=scrape_duration,
+            scrape_ts=ts,
+        )
+
+        clickhouse_rows, json_metrics = self._format_outputs(active_records, dt)
+
+        mesh_topology_payload = {
+            "timestamp": dt.isoformat(),
+            "primary_node": primary_name,
+            "online_devices": online_count,
+            "offline_devices": offline_count,
+            "nodes": mesh_nodes,
+        }
+
+        return {
+            "prometheus_text": prometheus_text,
+            "clickhouse_rows": clickhouse_rows,
+            "json_metrics": json_metrics,
+            "mesh_topology": mesh_topology_payload,
+            "deviceinfo": deviceinfo,
+            "online_devices": online_count,
+            "offline_devices": offline_count,
+        }
+
+    def _format_outputs(
+        self,
+        active_records: List[Dict[str, Any]],
+        dt: datetime.datetime,
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        clickhouse_rows: List[Dict[str, Any]] = []
+        json_metrics: List[Dict[str, Any]] = []
+        iso_ts = dt.isoformat()
+
+        for rec in active_records:
+            payload = {
+                "tx_rate_kbps": rec["tx_rate_kbps"],
+                "rx_rate_kbps": rec["rx_rate_kbps"],
+                "tx_interval_traffic_kb": rec["tx_interval_traffic_kb"],
+                "rx_interval_traffic_kb": rec["rx_interval_traffic_kb"],
+                "tx_total_accumulated_kb": rec["tx_total_accumulated_kb"],
+                "rx_total_accumulated_kb": rec["rx_total_accumulated_kb"],
+                "mesh_node": rec["mesh_node"],
+                "mac": rec["mac"],
+                "ip": rec["ip"],
+                "interface": rec["interface"],
+                "rssi": rec["rssi"],
+                "signal_quality": rec["signal_quality"],
+                "active": rec["active"],
+                "is_guest": rec["is_guest"],
+                "is_hilink": rec["is_hilink"],
+                "phy_mode": rec["phy_mode"],
+                "link_rate_mbps": rec["link_rate_mbps"],
+            }
+
+            clickhouse_rows.append(
+                {
+                    "timestamp": dt,
+                    "host": rec["host"],
+                    "data": json.dumps(payload, ensure_ascii=False),
+                }
+            )
+            json_metrics.append(
+                {
+                    "timestamp": iso_ts,
+                    "host": rec["host"],
+                    "data": payload,
+                }
+            )
+
+        return clickhouse_rows, json_metrics
+
+    def _format_prometheus(
+        self,
+        active_records: List[Dict[str, Any]],
+        mesh_nodes: List[Dict[str, Any]],
+        online_count: int,
+        offline_count: int,
+        deviceinfo: Dict[str, Any],
+        wan: Dict[str, Any],
+        wandetect: Dict[str, Any],
+        scrape_duration: float,
+        scrape_ts: float,
+    ) -> str:
+        lines: List[str] = []
+        prefix = f"huawei_{self.metric_name}"
+
+        # 1. Backward-compatible traffic rate (Kbps)
+        lines.append(f"# HELP {prefix}_rate Network traffic rate in Kbps for active devices and WAN")
+        lines.append(f"# TYPE {prefix}_rate gauge")
+        for rec in active_records:
+            for direction, key in (("tx", "tx_rate_kbps"), ("rx", "rx_rate_kbps")):
+                labels = _format_labels(
+                    {
+                        "host": rec["prom_host"],
+                        "direction": direction,
+                        "unit": "Kbps",
+                        "mesh_node": rec["mesh_node"],
+                        "interface": rec["interface"],
+                    }
+                )
+                lines.append(f"{prefix}_rate{labels} {rec[key]}")
+
+        # 2. Backward-compatible traffic count (interval KBytes)
+        lines.append(f"# HELP {prefix}_count Network traffic transferred in the last scrape interval in KBytes")
+        lines.append(f"# TYPE {prefix}_count gauge")
+        for rec in active_records:
+            for direction, key in (("tx", "tx_interval_traffic_kb"), ("rx", "rx_interval_traffic_kb")):
+                labels = _format_labels(
+                    {
+                        "host": rec["prom_host"],
+                        "direction": direction,
+                        "unit": "KBytes",
+                        "mesh_node": rec["mesh_node"],
+                        "interface": rec["interface"],
+                    }
+                )
+                lines.append(f"{prefix}_count{labels} {rec[key]}")
+
+        # 3. Backward-compatible traffic sum (total accumulated KBytes)
+        lines.append(f"# HELP {prefix}_sum Total accumulated network traffic in KBytes")
+        lines.append(f"# TYPE {prefix}_sum counter")
+        for rec in active_records:
+            for direction, key in (("tx", "tx_total_accumulated_kb"), ("rx", "rx_total_accumulated_kb")):
+                labels = _format_labels(
+                    {
+                        "host": rec["prom_host"],
+                        "direction": direction,
+                        "unit": "KBytes",
+                        "mesh_node": rec["mesh_node"],
+                        "interface": rec["interface"],
+                    }
+                )
+                lines.append(f"{prefix}_sum{labels} {rec[key]}")
+
+        # 4. Wi-Fi RSSI (dBm) and signal quality (0-100) for active wireless clients
+        rssi_records = [r for r in active_records if r["rssi"] is not None]
+        if rssi_records:
+            lines.append("# HELP huawei_device_rssi_dbm Wi-Fi RSSI in dBm for active wireless devices")
+            lines.append("# TYPE huawei_device_rssi_dbm gauge")
+            for rec in rssi_records:
+                labels = _format_labels(
+                    {
+                        "host": rec["prom_host"],
+                        "mac": rec["mac"],
+                        "mesh_node": rec["mesh_node"],
+                        "interface": rec["interface"],
+                    }
+                )
+                lines.append(f"huawei_device_rssi_dbm{labels} {rec['rssi']}")
+
+        quality_records = [r for r in active_records if r["signal_quality"] is not None]
+        if quality_records:
+            lines.append("# HELP huawei_device_signal_quality Wi-Fi signal quality (0-100) for active wireless devices")
+            lines.append("# TYPE huawei_device_signal_quality gauge")
+            for rec in quality_records:
+                labels = _format_labels(
+                    {
+                        "host": rec["prom_host"],
+                        "mac": rec["mac"],
+                        "mesh_node": rec["mesh_node"],
+                        "interface": rec["interface"],
+                    }
+                )
+                lines.append(f"huawei_device_signal_quality{labels} {rec['signal_quality']}")
+
+        # 5. HarmonyOS Mesh+ node status and client counts
+        if mesh_nodes:
+            lines.append("# HELP huawei_mesh_node_online HarmonyOS Mesh+ node online status (1=online, 0=offline)")
+            lines.append("# TYPE huawei_mesh_node_online gauge")
+            for node in mesh_nodes:
+                labels = _format_labels(
+                    {
+                        "mesh_node": node["name"],
+                        "role": node["role"],
+                        "mac": node["mac"],
+                    }
+                )
+                lines.append(f"huawei_mesh_node_online{labels} {1 if node['online'] else 0}")
+
+            lines.append("# HELP huawei_mesh_node_clients Number of active clients connected to each Mesh node")
+            lines.append("# TYPE huawei_mesh_node_clients gauge")
+            for node in mesh_nodes:
+                labels = _format_labels(
+                    {
+                        "mesh_node": node["name"],
+                        "role": node["role"],
+                    }
+                )
+                lines.append(f"huawei_mesh_node_clients{labels} {node['active_clients']}")
+
+        # 6. Global online / offline device counts
+        lines.append("# HELP huawei_devices_online_total Total number of active (online) devices reported by the router")
+        lines.append("# TYPE huawei_devices_online_total gauge")
+        lines.append(f"huawei_devices_online_total {online_count}")
+
+        lines.append("# HELP huawei_devices_offline_total Total number of inactive (offline) devices known by the router")
+        lines.append("# TYPE huawei_devices_offline_total gauge")
+        lines.append(f"huawei_devices_offline_total {offline_count}")
+
+        # 7. Router deviceinfo & WAN status
+        router_uptime = _safe_int(deviceinfo.get("UpTime"))
+        if router_uptime is not None:
+            model = str(deviceinfo.get("FriendlyName") or deviceinfo.get("DeviceName") or "unknown")
+            firmware = str(deviceinfo.get("SoftwareVersion") or "unknown")
+            labels = _format_labels({"model": model, "firmware": firmware})
+            lines.append("# HELP huawei_router_uptime_seconds Router uptime in seconds")
+            lines.append("# TYPE huawei_router_uptime_seconds gauge")
+            lines.append(f"huawei_router_uptime_seconds{labels} {router_uptime}")
+
+        conn_status = str(wandetect.get("ConnectionStatus") or wan.get("ConnectionStatus") or "")
+        access_status = str(wandetect.get("AccessStatus") or wan.get("AccessStatus") or "")
+        if conn_status or access_status:
+            wan_up = 1 if (conn_status.lower() == "connected" and access_status.lower() in ("up", "")) else 0
+            access_type = str(wandetect.get("AccessType") or wan.get("AccessType") or "unknown")
+            conn_type = str(wandetect.get("ConnectionType") or wan.get("ConnectionType") or "unknown")
+            labels = _format_labels({"access_type": access_type, "connection_type": conn_type})
+            lines.append("# HELP huawei_wan_status WAN link connectivity status (1=connected, 0=disconnected)")
+            lines.append("# TYPE huawei_wan_status gauge")
+            lines.append(f"huawei_wan_status{labels} {wan_up}")
+
+        wan_uptime = _safe_int(wandetect.get("Uptime"))
+        if wan_uptime is not None:
+            lines.append("# HELP huawei_wan_uptime_seconds WAN connection uptime in seconds")
+            lines.append("# TYPE huawei_wan_uptime_seconds gauge")
+            lines.append(f"huawei_wan_uptime_seconds {wan_uptime}")
+
+        # 8. Exporter self-observability
+        lines.append("# HELP huawei_exporter_scrape_success Whether the last router scrape succeeded (1=yes, 0=no)")
+        lines.append("# TYPE huawei_exporter_scrape_success gauge")
+        lines.append("huawei_exporter_scrape_success 1")
+
+        lines.append("# HELP huawei_exporter_last_scrape_timestamp_seconds Unix timestamp of the last successful scrape")
+        lines.append("# TYPE huawei_exporter_last_scrape_timestamp_seconds gauge")
+        lines.append(f"huawei_exporter_last_scrape_timestamp_seconds {scrape_ts:.3f}")
+
+        lines.append("# HELP huawei_exporter_scrape_duration_seconds Duration of the last router scrape in seconds")
+        lines.append("# TYPE huawei_exporter_scrape_duration_seconds gauge")
+        lines.append(f"huawei_exporter_scrape_duration_seconds {scrape_duration:.4f}")
+
+        return "\n".join(lines) + "\n"

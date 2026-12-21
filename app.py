@@ -1,121 +1,290 @@
-import os
-import time
-import threading
-import decimal
 import json
+import logging
+import os
+import signal
+import threading
+import time
+from typing import Any, Dict, Optional
 
-from flask import Flask
+from flask import Flask, jsonify
 from flask_cors import CORS
-from prometheus_flask_exporter import PrometheusMetrics
 
-from service.ClickHouseDb import ClickHouseDb
-from services.Huawei import Ax3Pro
+from service.ClickHouseDb import ClickHouseDb, is_clickhouse_enabled
+from services.Huawei import HuaweiClient
+from services.Metrics import MetricsCollector
 
-app = Flask(__name__)
-cors = CORS(app)
-app.config['CORS_HEADERS'] = 'Content-Type'
-
-ax3_pro = Ax3Pro()
-
-
-class Encoder(json.JSONEncoder):
-    def default(self, obj):
-        if isinstance(obj, decimal.Decimal):
-            return float(obj)
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+)
+logger = logging.getLogger("huawei_metrics")
 
 
-metrics = PrometheusMetrics(app, group_by='endpoint', default_labels={'application': 'HuaweiMetrics'})
+class MetricsState:
+    """Thread-safe in-memory snapshot store shared between scrape worker and HTTP routes."""
 
-DATA_VALID = True
+    def __init__(self, clickhouse_enabled: bool = False):
+        self._lock = threading.Lock()
+        self._prometheus_text: Optional[str] = None
+        self._json_metrics: Optional[Any] = None
+        self._mesh_topology: Optional[Dict[str, Any]] = None
+        self._deviceinfo: Optional[Dict[str, Any]] = None
+        self._last_success_ts: Optional[float] = None
+        self._last_attempt_ts: Optional[float] = None
+        self._last_error: Optional[str] = None
+        self._consecutive_errors: int = 0
+        self._clickhouse_enabled: bool = clickhouse_enabled
+        self._clickhouse_ok: Optional[bool] = None
+        self._clickhouse_error: Optional[str] = None
+
+    def update_success(
+        self,
+        snapshot: Dict[str, Any],
+        ts: float,
+        clickhouse_ok: Optional[bool] = None,
+        clickhouse_error: Optional[str] = None,
+    ) -> None:
+        with self._lock:
+            self._prometheus_text = snapshot["prometheus_text"]
+            self._json_metrics = snapshot["json_metrics"]
+            self._mesh_topology = snapshot["mesh_topology"]
+            self._deviceinfo = snapshot["deviceinfo"]
+            self._last_success_ts = ts
+            self._last_attempt_ts = ts
+            self._last_error = None
+            self._consecutive_errors = 0
+            if self._clickhouse_enabled:
+                self._clickhouse_ok = clickhouse_ok
+                self._clickhouse_error = clickhouse_error
+
+    def record_error(self, error_msg: str, ts: float) -> None:
+        with self._lock:
+            self._last_attempt_ts = ts
+            self._last_error = error_msg
+            self._consecutive_errors += 1
+
+    def get_prometheus(self) -> Optional[str]:
+        with self._lock:
+            return self._prometheus_text
+
+    def get_json_metrics(self) -> Optional[Any]:
+        with self._lock:
+            return self._json_metrics
+
+    def get_mesh_topology(self) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            return self._mesh_topology
+
+    def get_deviceinfo(self) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            return self._deviceinfo
+
+    def get_health(self, max_age_seconds: float, now_ts: Optional[float] = None) -> Dict[str, Any]:
+        now = float(now_ts if now_ts is not None else time.time())
+        with self._lock:
+            if self._last_success_ts is None:
+                healthy = False
+                age: Optional[float] = None
+            else:
+                age = max(0.0, now - self._last_success_ts)
+                healthy = age <= max_age_seconds
+
+            return {
+                "status": "ok" if healthy else "unhealthy",
+                "healthy": healthy,
+                "last_scrape_age_seconds": round(age, 2) if age is not None else None,
+                "max_age_seconds": max_age_seconds,
+                "consecutive_errors": self._consecutive_errors,
+                "last_error": self._last_error,
+                "clickhouse_enabled": self._clickhouse_enabled,
+                "clickhouse_ok": self._clickhouse_ok,
+                "clickhouse_error": self._clickhouse_error,
+            }
 
 
-# --- BACKGROUND LOOP (HUAWEI -> CLICKHOUSE) ---
-def monitor_huawei_background(time_sleep: int = 5):
-    click_house = ClickHouseDb()
+class ScrapeWorker:
+    """Single-thread producer loop with exponential backoff on errors."""
 
-    while True:
+    def __init__(
+        self,
+        client: HuaweiClient,
+        collector: MetricsCollector,
+        state: MetricsState,
+        clickhouse: Optional[ClickHouseDb] = None,
+        interval_seconds: int = 15,
+        max_backoff_seconds: int = 300,
+    ):
+        self.client = client
+        self.collector = collector
+        self.state = state
+        self.clickhouse = clickhouse
+        self.interval_seconds = max(1, int(interval_seconds))
+        self.max_backoff_seconds = max(self.interval_seconds, int(max_backoff_seconds))
+        self._stop_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def run_once(self) -> bool:
+        start = time.monotonic()
+        now_ts = time.time()
         try:
-            _thread = threading.Thread(target=scrape_wan, args=(click_house, ax3_pro), daemon=True)
-            _thread.start()
+            raw_data = self.client.collect_all()
+            duration = time.monotonic() - start
+            snapshot = self.collector.process_scrape(raw_data, scrape_duration=duration, now_ts=now_ts)
 
-        except Exception as e:
-            app.logger.error(f"Background collection error: {e}")
-        
-        time.sleep(time_sleep)
+            ch_ok: Optional[bool] = None
+            ch_err: Optional[str] = None
+            if self.clickhouse is not None and self.clickhouse.enabled:
+                ch_ok = self.clickhouse.save_network_metrics(snapshot["clickhouse_rows"])
+                ch_err = self.clickhouse.last_error
 
-def scrape_wan(click_house: ClickHouseDb, ax3_pro: Ax3Pro):
-    global DATA_VALID
-    try:
-        # 1. Scrapes the router
-        hosts = ax3_pro.scrape("/api/system/HostInfo")
-        wan = ax3_pro.scrape("/api/ntwk/wan?type=active")
+            self.state.update_success(snapshot, ts=now_ts, clickhouse_ok=ch_ok, clickhouse_error=ch_err)
+            return True
+        except Exception as exc:
+            logger.error("Scrape failed: %s", exc)
+            self.state.record_error(str(exc), ts=now_ts)
+            return False
 
-        formatted_list = ax3_pro.get_metrics(hosts, wan, True)
+    def _compute_sleep(self, consecutive_errors: int) -> float:
+        if consecutive_errors <= 0:
+            return float(self.interval_seconds)
+        backoff = self.interval_seconds * (2 ** min(consecutive_errors - 1, 4))
+        return float(min(backoff, self.max_backoff_seconds))
 
-        if formatted_list:
-            if isinstance(formatted_list, str):
-                formatted_list = json.loads(formatted_list)
+    def _loop(self) -> None:
+        errors = 0
+        logger.info("ScrapeWorker started (interval=%ss)", self.interval_seconds)
+        while not self._stop_event.is_set():
+            ok = self.run_once()
+            errors = 0 if ok else (errors + 1)
+            wait_seconds = self._compute_sleep(errors)
+            if errors > 0:
+                logger.warning("Backoff after %d consecutive error(s): retrying in %.0fs", errors, wait_seconds)
+            self._stop_event.wait(timeout=wait_seconds)
+        logger.info("ScrapeWorker stopped")
 
-            click_house.save_network_metrics(formatted_list)
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._loop, name="huawei-scraper", daemon=True)
+        self._thread.start()
 
-        DATA_VALID = True
+    def stop(self, timeout: float = 5.0) -> None:
+        self._stop_event.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=timeout)
 
-    except Exception as e:
-        app.logger.error(f"Background collection error: {e}")
-        DATA_VALID = False
 
-@app.route('/health')
-def health():
-    if DATA_VALID:
-        return "OK", 200
+def create_app(
+    state: Optional[MetricsState] = None,
+    health_max_age: Optional[float] = None,
+) -> Flask:
+    flask_app = Flask(__name__)
+    CORS(flask_app)
+    flask_app.config["CORS_HEADERS"] = "Content-Type"
+
+    interval = int(os.getenv("TIME_SLEEP", "15"))
+    max_age = float(
+        health_max_age
+        if health_max_age is not None
+        else os.getenv("HEALTH_MAX_AGE_SECONDS", str(max(interval * 3, 60)))
+    )
+    metrics_state = state or MetricsState(clickhouse_enabled=is_clickhouse_enabled())
+
+    @flask_app.route("/health")
+    def health():
+        info = metrics_state.get_health(max_age_seconds=max_age)
+        status_code = 200 if info["healthy"] else 503
+        return jsonify(info), status_code
+
+    @flask_app.route("/prometheus-metrics")
+    @flask_app.route("/metrics")
+    def get_prometheus_metrics():
+        text = metrics_state.get_prometheus()
+        if text is None:
+            return (
+                "# No valid scrape collected yet\nhuawei_exporter_scrape_success 0\n",
+                503,
+                {"Content-Type": "text/plain; version=0.0.4; charset=utf-8"},
+            )
+        return text, 200, {"Content-Type": "text/plain; version=0.0.4; charset=utf-8"}
+
+    @flask_app.route("/json-metrics")
+    def metrics_json():
+        data = metrics_state.get_json_metrics()
+        if data is None:
+            return jsonify({"error": "No valid scrape collected yet"}), 503
+        return flask_app.response_class(
+            response=json.dumps(data, ensure_ascii=False),
+            status=200,
+            mimetype="application/json",
+        )
+
+    @flask_app.route("/mesh-topology")
+    def mesh_topology():
+        data = metrics_state.get_mesh_topology()
+        if data is None:
+            return jsonify({"error": "No valid scrape collected yet"}), 503
+        return flask_app.response_class(
+            response=json.dumps(data, ensure_ascii=False),
+            status=200,
+            mimetype="application/json",
+        )
+
+    @flask_app.route("/deviceinfo")
+    def deviceinfo():
+        data = metrics_state.get_deviceinfo()
+        if data is None:
+            return jsonify({"error": "No valid scrape collected yet"}), 503
+        return flask_app.response_class(
+            response=json.dumps(data, ensure_ascii=False),
+            status=200,
+            mimetype="application/json",
+        )
+
+    return flask_app
+
+
+def main() -> None:
+    interval = int(os.getenv("TIME_SLEEP", "15"))
+    port = int(os.getenv("PORT", "5000"))
+    wsgi_threads = int(os.getenv("WSGI_THREADS", "8"))
+    debug_mode = os.getenv("DEBUG", "0") == "1"
+
+    ch_enabled = is_clickhouse_enabled()
+    clickhouse = ClickHouseDb() if ch_enabled else None
+    if not ch_enabled:
+        logger.info("CH_HOST not set; running in Prometheus-only mode (ClickHouse disabled)")
+
+    client = HuaweiClient()
+    collector = MetricsCollector()
+    state = MetricsState(clickhouse_enabled=ch_enabled)
+    worker = ScrapeWorker(
+        client=client,
+        collector=collector,
+        state=state,
+        clickhouse=clickhouse,
+        interval_seconds=interval,
+    )
+    worker.start()
+
+    flask_app = create_app(state=state)
+
+    def _handle_signal(signum, _frame):
+        logger.info("Received signal %s; stopping worker", signum)
+        worker.stop()
+
+    signal.signal(signal.SIGTERM, _handle_signal)
+    signal.signal(signal.SIGINT, _handle_signal)
+
+    if debug_mode:
+        flask_app.run(host="0.0.0.0", port=port, debug=False)
     else:
-        return "NOK", 500
+        from waitress import serve
+
+        logger.info("Starting Waitress WSGI server on 0.0.0.0:%d (threads=%d)", port, wsgi_threads)
+        serve(flask_app, host="0.0.0.0", port=port, threads=wsgi_threads)
 
 
-@app.route('/prometheus-metrics')
-def get_prometheus_metrics():
-    try:
-        hosts = ax3_pro.scrape("/api/system/HostInfo")
-        wan = ax3_pro.scrape("/api/ntwk/wan?type=active")
-        scrape = ax3_pro.get_metrics(hosts, wan)
-        return scrape, 200, {'Content-Type': 'text/plain; version=0.0.4; charset=utf-8'}
-    except Exception as e:
-        global DATA_VALID
-        DATA_VALID = False
-        return str(e), 500, {'Content-Type': 'text/plain; version=0.0.4; charset=utf-8'}
-
-
-@app.route('/json-metrics')
-def metrics_json():
-    try:
-        hosts = ax3_pro.scrape("/api/system/HostInfo")
-        wan = ax3_pro.scrape("/api/ntwk/wan?type=active")
-        scrape = ax3_pro.get_metrics(hosts, wan, True)
-        return scrape, 200, {'Content-Type': 'application/json'}
-    except Exception as e:
-        global DATA_VALID
-        DATA_VALID = False
-        return str(e), 500, {'Content-Type': 'application/json'}
-
-
-@app.route('/deviceinfo')
-def deviceinfo():
-    try:
-        scrape = ax3_pro.scrape("/api/system/deviceinfo")
-        return scrape, 200, {'Content-Type': 'application/json'}
-    except Exception as e:
-        global DATA_VALID
-        DATA_VALID = False
-        return str(e), 500, {'Content-Type': 'application/json'}
-
-
-if __name__ == '__main__':
-    # Create separate thread to not block Flask
-    time_sleep = os.getenv('TIME_SLEEP', 5)
-    time_sleep = int(time_sleep)
-    if time_sleep > 0:
-        thread_huawei = threading.Thread(target=monitor_huawei_background, args=(time_sleep,), daemon=True)
-        thread_huawei.start()
-
-    # Run Flask to serve routes and healthcheck
-    app.run(host='0.0.0.0', port=5000)
+if __name__ == "__main__":
+    main()

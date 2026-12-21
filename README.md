@@ -1,97 +1,85 @@
-# Huawei AX3 Pro Prometheus Exporter
+# Huawei AX3 Pro / HarmonyOS Mesh+ Prometheus Exporter
 
-[![Python 3.9.13](https://img.shields.io/badge/python-3.9.13-blue.svg)](https://www.python.org/downloads/release/python-3913/)
+[![Python 3.15](https://img.shields.io/badge/python-3.15-blue.svg)](https://www.python.org/downloads/)
 
 ## Description
 
-This project is a Prometheus exporter for Huawei routers, specifically designed and tested for the AX3 Pro model. It collects network traffic metrics (LAN and WAN) and exposes them in Prometheus format.
-
-The exporter can also run a background task to periodically save metrics into a ClickHouse database.
+Lightweight, pure-HTTP Prometheus exporter for Huawei routers (AX3 Pro / HarmonyOS Mesh+ with satellite nodes such as AX3S).
+It authenticates directly via Huawei's native **SCRAM-SHA256** HTTP API (zero Selenium/PhantomJS overhead), collects LAN, WAN, Wi-Fi RSSI, and HarmonyOS Mesh+ topology metrics in a single thread-safe background loop, and optionally persists active-client metrics to ClickHouse.
 
 ## Features
 
-- **Prometheus Metrics**: Exposes real-time traffic data for all connected devices and the WAN interface.
-- **ClickHouse Integration**: Optional background task to persist metrics for long-term analysis.
-- **Docker Ready**: Easily deployable using Docker or Docker Compose.
-- **Automated Authentication**: Uses Selenium with PhantomJS to handle router login and data scraping.
+- **Pure HTTP SCRAM-SHA256 Auth**: No browser, Selenium, or PhantomJS; automatic session/CSRF renewal with exponential backoff.
+- **Native HarmonyOS Mesh+ Support**: Maps clients to primary and satellite nodes via `/api/device/topology`, tracks satellite online status and client counts per node, and exposes `/mesh-topology`.
+- **Active-Client Focus**: Traffic and RSSI metrics are exported and stored only for active (`Active: true`) devices + WAN, while online/offline totals are tracked in dedicated gauges.
+- **Counter-Reset Safe & Thread-Safe**: Producer-consumer in-memory snapshot with `max(0, delta)` protection against router reboots/reconnects.
+- **Optional ClickHouse Persistence**: Activated only when `CH_HOST` is defined, preserving the `(timestamp, host, data)` schema with configurable TTL (default: `90` days).
+- **Production WSGI & Slim Docker Image**: Runs on Waitress over `python:3.15-slim`.
 
 ## Configuration
 
-Environment variables are used for configuration:
-
-- `HUAWEI_HOST`: Router IP or hostname (e.g., `192.168.3.1`).
-- `HUAWEI_USER`: Router admin username.
-- `HUAWEI_PASSWORD`: Router admin password.
-- `TIME_SLEEP`: Interval in seconds for the background ClickHouse collection (default: `5`). Set to `0` to disable background collection.
-- `CH_HOST`, `CH_PORT`, `CH_USER`, `CH_PASS`, `CH_DB`: ClickHouse connection details.
+| Variable | Required | Default | Description |
+| :--- | :---: | :--- | :--- |
+| `HUAWEI_HOST` | Yes | — | Router IP or hostname (e.g. `192.168.3.1`) |
+| `HUAWEI_USER` | No | `admin` | Router admin username |
+| `HUAWEI_PASSWORD` | Yes | — | Router admin password |
+| `HUAWEI_TIMEOUT` | No | `10` | HTTP timeout in seconds per router request |
+| `TIME_SLEEP` | No | `15` | Scrape interval in seconds |
+| `HEALTH_MAX_AGE_SECONDS` | No | `max(TIME_SLEEP*3, 60)` | Max age of last valid scrape before `/health` returns `503` |
+| `PORT` | No | `5000` | HTTP listen port |
+| `WSGI_THREADS` | No | `8` | Waitress worker threads |
+| `LOG_LEVEL` | No | `INFO` | Logging verbosity |
+| `CH_HOST` | No | *(empty)* | ClickHouse host (leave unset to disable ClickHouse) |
+| `CH_PORT` | No | `8123` | ClickHouse HTTP port |
+| `CH_USER` | No | `admin` | ClickHouse username |
+| `CH_PASS` | No | *(empty)* | ClickHouse password |
+| `CH_DB` | No | `default` | ClickHouse database |
+| `CH_TTL_DAYS` | No | `90` | Retention TTL in days for `network_metrics` |
 
 ## API Endpoints
 
-- `GET /prometheus-metrics`: Returns metrics in Prometheus text format.
-- `GET /json-metrics`: Returns metrics in JSON format.
-- `GET /deviceinfo`: Returns basic router device information.
-- `GET /health`: Health check endpoint. Returns `200 OK` if the last scrape was successful.
+- `GET /prometheus-metrics` (alias: `GET /metrics`): Prometheus text exposition (`0.0.4`) served from the latest in-memory snapshot.
+- `GET /json-metrics`: Latest active-device and WAN metrics in JSON format.
+- `GET /mesh-topology`: HarmonyOS Mesh+ hierarchy (primary node, satellites, online status, and connected clients per node).
+- `GET /deviceinfo`: Sanitized router device information.
+- `GET /health`: JSON health check based on freshness of the last successful scrape (`200` when fresh, `503` when stale or uninitialized).
 
-## Prerequisites
+## Exported Prometheus Metrics
 
-- Python 3.9.13
-- PhantomJS (included in the Docker image)
+- `huawei_network_traffic_rate{host, direction, unit="Kbps", mesh_node, interface}`
+- `huawei_network_traffic_count{host, direction, unit="KBytes", mesh_node, interface}`
+- `huawei_network_traffic_sum{host, direction, unit="KBytes", mesh_node, interface}`
+- `huawei_device_rssi_dbm{host, mac, mesh_node, interface}`
+- `huawei_device_signal_quality{host, mac, mesh_node, interface}`
+- `huawei_mesh_node_online{mesh_node, role, mac}`
+- `huawei_mesh_node_clients{mesh_node, role}`
+- `huawei_devices_online_total` / `huawei_devices_offline_total`
+- `huawei_router_uptime_seconds{model, firmware}`
+- `huawei_wan_status{access_type, connection_type}` / `huawei_wan_uptime_seconds`
+- `huawei_exporter_scrape_success`, `huawei_exporter_last_scrape_timestamp_seconds`, `huawei_exporter_scrape_duration_seconds`
 
-## Installation & Execution
+## Docker
 
-### Local Installation
-
-1. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-2. Run the application:
-   ```bash
-   python app.py
-   ```
-
-### Docker
-
-1. Build the image:
-   ```bash
-   docker build -t huawei-prometheus-exporter .
-   ```
-2. Run with environment variables:
-   ```bash
-   docker run -d \
-     -e HUAWEI_HOST=192.168.3.1 \
-     -e HUAWEI_USER=admin \
-     -e HUAWEI_PASSWORD=yourpassword \
-     -p 5000:5000 \
-     huawei-prometheus-exporter
-   ```
-   Or use `docker-compose up -d`.
+```bash
+docker build -t huawei-metrics .
+docker run -d \
+  -e HUAWEI_HOST=192.168.3.1 \
+  -e HUAWEI_USER=admin \
+  -e HUAWEI_PASSWORD=yourpassword \
+  -p 5000:5000 \
+  huawei-metrics
+```
 
 ## Prometheus Configuration
-
-Add the following to your `prometheus.yml`:
 
 ```yaml
 scrape_configs:
   - job_name: 'huawei-exporter'
     static_configs:
-      - targets: ['localhost:5000']
+      - targets: ['huawei_metrics:5000']
     metrics_path: '/prometheus-metrics'
-    scrape_interval: 30s
+    scrape_interval: 15s
 ```
-
-## Grafana Dashboard
-
-An example dashboard is provided in `grafana_dashboard.json`. It includes:
-1. Internet usage (WAN).
-2. Local network (LAN) usage.
-3. Traffic per host.
-4. Total traffic download/upload.
-
-## Known Issues
-
-1. Data may not update if scraped at intervals shorter than 10 seconds.
-2. Occasional zero-reads every 5 minutes (under investigation).
 
 ## License
 
