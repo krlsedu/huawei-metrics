@@ -1,0 +1,400 @@
+import datetime
+import json
+import os
+import unittest
+from unittest.mock import MagicMock, patch
+
+from app import MetricsState, ScrapeWorker, create_app
+from service.ClickHouseDb import ClickHouseDb, is_clickhouse_enabled
+from services.Huawei import (
+    HuaweiAuthError,
+    HuaweiClient,
+    compute_scram_client_proof,
+    is_session_expired_response,
+    parse_csrf_meta,
+)
+from services.Metrics import MetricsCollector, extract_rssi, parse_mesh_topology
+
+
+def _make_sample_raw_data(tx_primary="1000", rx_primary="2000", tx_sat="500", rx_sat="800"):
+    return {
+        "deviceinfo": {
+            "FriendlyName": "HUAWEI WiFi AX3 Pro",
+            "DeviceName": "Huawei",
+            "SoftwareVersion": "2.1.0.202(C504)",
+            "UpTime": 123456,
+        },
+        "wan": {
+            "UpBandwidth": 10,
+            "DownBandwidth": 50,
+            "ConnectionStatus": "Connected",
+            "AccessStatus": "Up",
+            "AccessType": "Ethernet",
+            "ConnectionType": "IP_Routed",
+        },
+        "wandetect": {
+            "ConnectionStatus": "Connected",
+            "AccessStatus": "Up",
+            "AccessType": "Ethernet",
+            "ConnectionType": "IP_Routed",
+            "Uptime": 123400,
+        },
+        "topology": [
+            {
+                "MACAddress": "AA:AA:AA:AA:AA:01",
+                "Active": True,
+                "HiLinkType": "None",
+                "ConnectedDevices": [],
+            },
+            {
+                "MACAddress": "BB:BB:BB:BB:BB:01",
+                "Active": True,
+                "HiLinkType": "Device",
+                "ConnectedDevices": [
+                    {
+                        "MACAddress": "CC:CC:CC:CC:CC:01",
+                        "Active": True,
+                        "HiLinkType": "None",
+                        "ConnectedDevices": [],
+                    }
+                ],
+            },
+            {
+                "MACAddress": "00:00:00:00:00:01",
+                "routerSelf": True,
+            },
+        ],
+        "hosts": [
+            {
+                "ID": "host-primary-wifi",
+                "HostName": "Laptop",
+                "ActualName": "Laptop",
+                "MACAddress": "AA:AA:AA:AA:AA:01",
+                "IPAddress": "192.168.3.10",
+                "Active": True,
+                "InterfaceType": "5GHz",
+                "TxKBytes": tx_primary,
+                "RxKBytes": rx_primary,
+                "staRssi": -46,
+                "rssi": 60,
+                "IsGuest": False,
+                "HiLinkDevice": False,
+                "IsSlave": False,
+                "phyMode": "802.11ax",
+                "rate": 1201,
+            },
+            {
+                "ID": "host-primary-lan",
+                "HostName": "Laptop",
+                "ActualName": "",
+                "MACAddress": "AA:AA:AA:AA:AA:02",
+                "IPAddress": "192.168.3.11",
+                "Active": True,
+                "InterfaceType": "LAN",
+                "TxKBytes": "3000",
+                "RxKBytes": "4000",
+                "staRssi": 0,
+                "rssi": 0,
+                "IsGuest": False,
+                "HiLinkDevice": False,
+                "IsSlave": False,
+            },
+            {
+                "ID": "sat-node-1",
+                "HostName": "HUAWEI-AX3S",
+                "ActualName": "",
+                "MACAddress": "BB:BB:BB:BB:BB:01",
+                "IPAddress": "192.168.3.2",
+                "Active": True,
+                "InterfaceType": "5GHz",
+                "TxKBytes": "0",
+                "RxKBytes": "0",
+                "staRssi": -73,
+                "rssi": 26,
+                "IsGuest": False,
+                "HiLinkDevice": True,
+                "IsSlave": True,
+            },
+            {
+                "ID": "host-sat-cam",
+                "HostName": "OutdoorCam",
+                "ActualName": "OutdoorCam",
+                "MACAddress": "CC:CC:CC:CC:CC:01",
+                "IPAddress": "192.168.3.50",
+                "Active": True,
+                "InterfaceType": "2.4GHz",
+                "TxKBytes": tx_sat,
+                "RxKBytes": rx_sat,
+                "staRssi": 0,
+                "rssi": 38,
+                "IsGuest": False,
+                "HiLinkDevice": False,
+                "IsSlave": False,
+            },
+            {
+                "ID": "host-offline-old",
+                "HostName": "OldPhone",
+                "ActualName": "OldPhone",
+                "MACAddress": "DD:DD:DD:DD:DD:01",
+                "IPAddress": "192.168.3.99",
+                "Active": False,
+                "InterfaceType": "5GHz",
+                "TxKBytes": "999999",
+                "RxKBytes": "999999",
+                "staRssi": -80,
+                "rssi": 20,
+                "IsGuest": False,
+                "HiLinkDevice": False,
+                "IsSlave": False,
+            },
+        ],
+    }
+
+
+class TestHuaweiClient(unittest.TestCase):
+    def test_parse_csrf_meta(self):
+        html = (
+            '<html><head>'
+            '<meta name="csrf_param" content="PARAM123"/>'
+            '<meta name="csrf_token" content="TOKEN456"/>'
+            '</head></html>'
+        )
+        self.assertEqual(parse_csrf_meta(html), ("PARAM123", "TOKEN456"))
+        self.assertEqual(parse_csrf_meta("<html></html>"), (None, None))
+
+    def test_scram_client_proof_deterministic(self):
+        proof_inv = compute_scram_client_proof(
+            password="secret",
+            salt_hex="00112233445566778899aabbccddeeff",
+            iterations=100,
+            first_nonce="a" * 64,
+            server_nonce="b" * 64,
+            inverted_hmac=True,
+        )
+        proof_std = compute_scram_client_proof(
+            password="secret",
+            salt_hex="00112233445566778899aabbccddeeff",
+            iterations=100,
+            first_nonce="a" * 64,
+            server_nonce="b" * 64,
+            inverted_hmac=False,
+        )
+        self.assertEqual(len(proof_inv), 64)
+        self.assertEqual(len(proof_std), 64)
+        self.assertNotEqual(proof_inv, proof_std)
+
+    def test_is_session_expired_response(self):
+        self.assertTrue(is_session_expired_response(401, "", None))
+        self.assertTrue(is_session_expired_response(200, "<html>login</html>", None))
+        self.assertTrue(is_session_expired_response(200, '{"err": 1}', {"err": 1}))
+        self.assertTrue(is_session_expired_response(200, '{"errorCategory": "Menu.csrf_err"}', {"errorCategory": "Menu.csrf_err"}))
+        self.assertFalse(is_session_expired_response(200, "[]", []))
+
+    def test_login_and_auto_reauth_once(self):
+        mock_session = MagicMock()
+        mock_session.headers = {}
+        mock_session.cookies = MagicMock()
+
+        html_resp = MagicMock(status_code=200, text='<meta name="csrf_param" content="P1"><meta name="csrf_token" content="T1">')
+        nonce_resp = MagicMock(status_code=200, headers={})
+        nonce_resp.json.return_value = {
+            "err": 0,
+            "salt": "00112233445566778899aabbccddeeff",
+            "iterations": 100,
+            "servernonce": "f" * 64,
+            "csrf_param": "P2",
+            "csrf_token": "T2",
+        }
+        proof_resp = MagicMock(status_code=200)
+        proof_resp.json.return_value = {"err": 0}
+
+        expired_resp = MagicMock(status_code=401, text="Unauthorized")
+        expired_resp.json.side_effect = ValueError("not json")
+        ok_resp = MagicMock(status_code=200, text='[{"Active": true}]')
+        ok_resp.json.return_value = [{"Active": True}]
+
+        # Call sequence: login1 (get html), get_json -> 401 -> login2 (get html), get_json -> 200
+        mock_session.get.side_effect = [html_resp, expired_resp, html_resp, ok_resp]
+        mock_session.post.side_effect = [nonce_resp, proof_resp, nonce_resp, proof_resp]
+
+        client = HuaweiClient(host="192.168.3.1", user="admin", password="pwd", session=mock_session)
+        result = client.get_json("/api/system/HostInfo")
+
+        self.assertEqual(result, [{"Active": True}])
+        self.assertEqual(mock_session.post.call_count, 4)
+
+    def test_login_stops_on_lockout(self):
+        mock_session = MagicMock()
+        mock_session.headers = {}
+        mock_session.cookies = MagicMock()
+
+        html_resp = MagicMock(status_code=200, text='<meta name="csrf_param" content="P1"><meta name="csrf_token" content="T1">')
+        nonce_resp = MagicMock(status_code=200, headers={})
+        nonce_resp.json.return_value = {
+            "err": 0,
+            "salt": "00112233445566778899aabbccddeeff",
+            "iterations": 100,
+            "servernonce": "f" * 64,
+        }
+        lockout_resp = MagicMock(status_code=200)
+        lockout_resp.json.return_value = {"err": 1, "wait_time": 60}
+
+        mock_session.get.return_value = html_resp
+        mock_session.post.side_effect = [nonce_resp, lockout_resp]
+
+        client = HuaweiClient(host="192.168.3.1", user="admin", password="wrong", session=mock_session)
+        with self.assertRaises(HuaweiAuthError):
+            client.login()
+        # Should NOT retry second SCRAM mode when lockout wait_time is reported
+        self.assertEqual(mock_session.post.call_count, 2)
+
+
+class TestMeshAndMetrics(unittest.TestCase):
+    def test_extract_rssi(self):
+        self.assertEqual(extract_rssi({"InterfaceType": "5GHz", "staRssi": -46, "rssi": 60}), (-46, 60))
+        self.assertEqual(extract_rssi({"InterfaceType": "2.4GHz", "staRssi": 0, "rssi": 38}), (-62, 38))
+        self.assertEqual(extract_rssi({"InterfaceType": "LAN", "staRssi": 0, "rssi": 0}), (None, None))
+
+    def test_parse_mesh_topology_with_satellite(self):
+        raw = _make_sample_raw_data()
+        mac_to_node, nodes = parse_mesh_topology(raw["topology"], raw["hosts"], primary_name="HUAWEI WiFi AX3 Pro")
+
+        self.assertEqual(mac_to_node["AA:AA:AA:AA:AA:01"], "HUAWEI WiFi AX3 Pro")
+        self.assertEqual(mac_to_node["CC:CC:CC:CC:CC:01"], "HUAWEI-AX3S")
+
+        nodes_by_name = {n["name"]: n for n in nodes}
+        self.assertIn("HUAWEI WiFi AX3 Pro", nodes_by_name)
+        self.assertIn("HUAWEI-AX3S", nodes_by_name)
+        self.assertEqual(nodes_by_name["HUAWEI WiFi AX3 Pro"]["role"], "primary")
+        self.assertEqual(nodes_by_name["HUAWEI WiFi AX3 Pro"]["active_clients"], 2)  # Laptop 5GHz + Laptop LAN
+        self.assertEqual(nodes_by_name["HUAWEI-AX3S"]["role"], "satellite")
+        self.assertTrue(nodes_by_name["HUAWEI-AX3S"]["online"])
+        self.assertEqual(nodes_by_name["HUAWEI-AX3S"]["active_clients"], 1)  # OutdoorCam
+
+    def test_active_filter_counter_reset_and_prometheus_spec(self):
+        collector = MetricsCollector()
+        dt = datetime.datetime(2026, 12, 21, 20, 0, 0, tzinfo=datetime.timezone.utc)
+
+        # Scrape 1 (initial)
+        snap1 = collector.process_scrape(_make_sample_raw_data("1000", "2000", "500", "800"), scrape_duration=0.12, now_ts=1000.0, now_dt=dt)
+        prom1 = snap1["prometheus_text"]
+
+        # Offline client must NOT appear in traffic/RSSI or ClickHouse
+        self.assertNotIn("OldPhone", prom1)
+        self.assertIn("huawei_devices_online_total 4", prom1)
+        self.assertIn("huawei_devices_offline_total 1", prom1)
+
+        # Valid Prometheus # HELP / # TYPE emitted once per metric family
+        self.assertEqual(prom1.count("# HELP huawei_network_traffic_rate "), 1)
+        self.assertEqual(prom1.count("# TYPE huawei_network_traffic_rate gauge"), 1)
+        self.assertNotIn("#HELP", prom1)
+
+        # Mesh labels & RSSI present
+        self.assertIn('host="OutdoorCam", direction="tx", unit="Kbps", mesh_node="HUAWEI-AX3S", interface="2.4GHz"', prom1)
+        self.assertIn('huawei_device_rssi_dbm{host="OutdoorCam", mac="CC:CC:CC:CC:CC:01", mesh_node="HUAWEI-AX3S", interface="2.4GHz"} -62', prom1)
+        self.assertIn('huawei_mesh_node_online{mesh_node="HUAWEI-AX3S", role="satellite", mac="BB:BB:BB:BB:BB:01"} 1', prom1)
+
+        # ClickHouse schema compatibility (timestamp, host, data) + enriched JSON
+        ch_rows = snap1["clickhouse_rows"]
+        ch_hosts = [r["host"] for r in ch_rows]
+        self.assertNotIn("OldPhone", ch_hosts)
+        self.assertIn("Wan", ch_hosts)
+        cam_row = next(r for r in ch_rows if r["host"] == "OutdoorCam")
+        self.assertEqual(set(cam_row.keys()), {"timestamp", "host", "data"})
+        cam_data = json.loads(cam_row["data"])
+        self.assertEqual(cam_data["mesh_node"], "HUAWEI-AX3S")
+        self.assertEqual(cam_data["rssi"], -62)
+        self.assertEqual(cam_data["signal_quality"], 38)
+        self.assertTrue(cam_data["active"])
+
+        # Scrape 2 (+15s): normal increase (+150 KB tx on Laptop -> 10 KB/s = 80 Kbps)
+        snap2 = collector.process_scrape(_make_sample_raw_data("1150", "2300", "500", "800"), scrape_duration=0.10, now_ts=1015.0, now_dt=dt)
+        laptop_wifi = next(r for r in snap2["json_metrics"] if r["host"] == "Laptop" and r["data"]["interface"] == "5GHz")
+        self.assertAlmostEqual(laptop_wifi["data"]["tx_interval_traffic_kb"], 150.0)
+        self.assertAlmostEqual(laptop_wifi["data"]["tx_rate_kbps"], 80.0)
+        # OutdoorCam had no delta -> rate drops to 0.0
+        cam_idle = next(r for r in snap2["json_metrics"] if r["host"] == "OutdoorCam")
+        self.assertEqual(cam_idle["data"]["tx_rate_kbps"], 0.0)
+
+        # Scrape 3 (+30s): COUNTER RESET on Laptop (1150 -> 50) -> MUST NOT be negative
+        snap3 = collector.process_scrape(_make_sample_raw_data("50", "100", "500", "800"), scrape_duration=0.10, now_ts=1030.0, now_dt=dt)
+        laptop_reset = next(r for r in snap3["json_metrics"] if r["host"] == "Laptop" and r["data"]["interface"] == "5GHz")
+        self.assertEqual(laptop_reset["data"]["tx_interval_traffic_kb"], 0.0)
+        self.assertEqual(laptop_reset["data"]["tx_rate_kbps"], 0.0)
+        self.assertEqual(laptop_reset["data"]["tx_total_accumulated_kb"], 50.0)
+
+    def test_null_and_missing_fields_defensive(self):
+        raw = _make_sample_raw_data()
+        raw["hosts"][0]["TxKBytes"] = None
+        raw["hosts"][0]["RxKBytes"] = ""
+        collector = MetricsCollector()
+        snap = collector.process_scrape(raw, now_ts=1000.0)
+        self.assertIn("huawei_network_traffic_rate", snap["prometheus_text"])
+
+
+class TestClickHouseOptional(unittest.TestCase):
+    def test_disabled_when_ch_host_unset(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(is_clickhouse_enabled())
+            db = ClickHouseDb()
+            self.assertFalse(db.enabled)
+            self.assertTrue(db.save_network_metrics([{"timestamp": "t", "host": "h", "data": "{}"}]))
+
+    def test_init_ttl_and_finally_close_on_error(self):
+        mock_client = MagicMock()
+        db = ClickHouseDb(host="clickhouse", port=8123, username="admin", password="pwd", ttl_days=90, auto_init=False)
+        with patch.object(db, "get_ch_client", return_value=mock_client):
+            self.assertTrue(db.init_db())
+            self.assertEqual(mock_client.command.call_count, 2)
+            self.assertIn("INTERVAL 90 DAY", mock_client.command.call_args_list[0][0][0])
+            self.assertIn("MODIFY TTL", mock_client.command.call_args_list[1][0][0])
+            mock_client.close.assert_called_once()
+
+            mock_client.reset_mock()
+            mock_client.insert.side_effect = RuntimeError("db down")
+            ok = db.save_network_metrics([{"timestamp": "t", "host": "h", "data": "{}"}])
+            self.assertFalse(ok)
+            self.assertIn("db down", db.last_error)
+            mock_client.close.assert_called_once()
+
+
+class TestFlaskAppAndWorker(unittest.TestCase):
+    def test_health_freshness_and_cached_routes(self):
+        state = MetricsState(clickhouse_enabled=False)
+        flask_app = create_app(state=state, health_max_age=60.0)
+        test_client = flask_app.test_client()
+
+        # Before first valid scrape -> 503
+        self.assertEqual(test_client.get("/health").status_code, 503)
+        self.assertEqual(test_client.get("/prometheus-metrics").status_code, 503)
+
+        # Run single scrape via worker
+        fake_router = MagicMock()
+        fake_router.collect_all.return_value = _make_sample_raw_data()
+        worker = ScrapeWorker(client=fake_router, collector=MetricsCollector(), state=state, interval_seconds=15)
+        self.assertTrue(worker.run_once())
+
+        # Now all endpoints return 200 without calling router again
+        self.assertEqual(test_client.get("/health").status_code, 200)
+        prom_resp = test_client.get("/prometheus-metrics")
+        self.assertEqual(prom_resp.status_code, 200)
+        self.assertIn("huawei_network_traffic_rate", prom_resp.get_data(as_text=True))
+        self.assertEqual(test_client.get("/json-metrics").status_code, 200)
+        topo_resp = test_client.get("/mesh-topology")
+        self.assertEqual(topo_resp.status_code, 200)
+        self.assertEqual(topo_resp.get_json()["online_devices"], 4)
+        self.assertEqual(test_client.get("/deviceinfo").status_code, 200)
+
+        # Router was called ONLY once (by worker), never by HTTP requests
+        self.assertEqual(fake_router.collect_all.call_count, 1)
+
+        # Exponential backoff computation
+        self.assertEqual(worker._compute_sleep(0), 15.0)
+        self.assertEqual(worker._compute_sleep(1), 15.0)
+        self.assertEqual(worker._compute_sleep(2), 30.0)
+        self.assertEqual(worker._compute_sleep(3), 60.0)
+        self.assertEqual(worker._compute_sleep(10), 240.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

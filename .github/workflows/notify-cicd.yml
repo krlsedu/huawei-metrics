@@ -1,0 +1,19 @@
+name: Notify CI/CD
+
+on:
+  push:
+    tags-ignore:
+      - 'v*'
+
+jobs:
+  notify:
+    if: github.repository == 'krlsedu/huawei-metrics'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send webhook to CI/CD
+        run: |
+          WEBHOOK_URL="${{ secrets.CICD_WEBHOOK_URL || vars.CICD_WEBHOOK_URL || 'https://cicd.csctracker.com/webhook' }}"
+          curl -fsS -X POST "$WEBHOOK_URL" \
+            -H "Authorization: Bearer ${{ secrets.TOKEN_CSCTRACKER }}" \
+            -H "Content-Type: application/json" \
+            --data-binary "@${GITHUB_EVENT_PATH}"
