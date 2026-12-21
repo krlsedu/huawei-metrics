@@ -4,7 +4,7 @@ import os
 import signal
 import threading
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from flask import Flask, jsonify
 from flask_cors import CORS
@@ -63,9 +63,15 @@ class MetricsState:
             self._last_error = error_msg
             self._consecutive_errors += 1
 
-    def get_prometheus(self) -> Optional[str]:
+    def get_prometheus(self, max_age_seconds: Optional[float] = None, now_ts: Optional[float] = None) -> Tuple[Optional[str], Optional[float], bool]:
+        """Return (prometheus_text, last_success_ts, is_fresh)."""
+        now = float(now_ts if now_ts is not None else time.time())
         with self._lock:
-            return self._prometheus_text
+            if self._prometheus_text is None or self._last_success_ts is None:
+                return None, None, False
+            if max_age_seconds is not None and (now - self._last_success_ts) > max_age_seconds:
+                return None, self._last_success_ts, False
+            return self._prometheus_text, self._last_success_ts, True
 
     def get_json_metrics(self) -> Optional[Any]:
         with self._lock:
@@ -200,10 +206,23 @@ def create_app(
     @flask_app.route("/prometheus-metrics")
     @flask_app.route("/metrics")
     def get_prometheus_metrics():
-        text = metrics_state.get_prometheus()
-        if text is None:
+        text, last_ts, is_fresh = metrics_state.get_prometheus(max_age_seconds=max_age)
+        if not is_fresh or text is None:
+            lines = [
+                "# HELP huawei_exporter_scrape_success Whether the last router scrape succeeded (1=yes, 0=no)",
+                "# TYPE huawei_exporter_scrape_success gauge",
+                "huawei_exporter_scrape_success 0",
+            ]
+            if last_ts is not None:
+                lines.extend(
+                    [
+                        "# HELP huawei_exporter_last_scrape_timestamp_seconds Unix timestamp of the last successful scrape",
+                        "# TYPE huawei_exporter_last_scrape_timestamp_seconds gauge",
+                        f"huawei_exporter_last_scrape_timestamp_seconds {last_ts:.3f}",
+                    ]
+                )
             return (
-                "# No valid scrape collected yet\nhuawei_exporter_scrape_success 0\n",
+                "\n".join(lines) + "\n",
                 503,
                 {"Content-Type": "text/plain; version=0.0.4; charset=utf-8"},
             )

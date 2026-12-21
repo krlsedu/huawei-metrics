@@ -185,10 +185,43 @@ class TestHuaweiClient(unittest.TestCase):
 
     def test_is_session_expired_response(self):
         self.assertTrue(is_session_expired_response(401, "", None))
+        self.assertTrue(is_session_expired_response(404, "", None))
         self.assertTrue(is_session_expired_response(200, "<html>login</html>", None))
         self.assertTrue(is_session_expired_response(200, '{"err": 1}', {"err": 1}))
         self.assertTrue(is_session_expired_response(200, '{"errorCategory": "Menu.csrf_err"}', {"errorCategory": "Menu.csrf_err"}))
         self.assertFalse(is_session_expired_response(200, "[]", []))
+
+    def test_login_and_auto_reauth_on_404(self):
+        mock_session = MagicMock()
+        mock_session.headers = {}
+        mock_session.cookies = MagicMock()
+
+        html_resp = MagicMock(status_code=200, text='<meta name="csrf_param" content="P1"><meta name="csrf_token" content="T1">')
+        nonce_resp = MagicMock(status_code=200, headers={})
+        nonce_resp.json.return_value = {
+            "err": 0,
+            "salt": "00112233445566778899aabbccddeeff",
+            "iterations": 100,
+            "servernonce": "f" * 64,
+            "csrf_param": "P2",
+            "csrf_token": "T2",
+        }
+        proof_resp = MagicMock(status_code=200)
+        proof_resp.json.return_value = {"err": 0}
+
+        expired_404 = MagicMock(status_code=404, text="")
+        expired_404.json.side_effect = ValueError("empty body")
+        ok_resp = MagicMock(status_code=200, text='[{"Active": true}]')
+        ok_resp.json.return_value = [{"Active": True}]
+
+        mock_session.get.side_effect = [html_resp, expired_404, html_resp, ok_resp]
+        mock_session.post.side_effect = [nonce_resp, proof_resp, nonce_resp, proof_resp]
+
+        client = HuaweiClient(host="192.168.3.1", user="admin", password="pwd", session=mock_session)
+        result = client.get_json("/api/system/HostInfo")
+
+        self.assertEqual(result, [{"Active": True}])
+        self.assertEqual(mock_session.post.call_count, 4)
 
     def test_login_and_auto_reauth_once(self):
         mock_session = MagicMock()
@@ -394,6 +427,14 @@ class TestFlaskAppAndWorker(unittest.TestCase):
         self.assertEqual(worker._compute_sleep(2), 30.0)
         self.assertEqual(worker._compute_sleep(3), 60.0)
         self.assertEqual(worker._compute_sleep(10), 240.0)
+
+        # Stale snapshot must NOT serve frozen traffic metrics (returns 503 with scrape_success 0)
+        state._last_success_ts = 1.0
+        stale_prom = test_client.get("/prometheus-metrics")
+        self.assertEqual(stale_prom.status_code, 503)
+        stale_body = stale_prom.get_data(as_text=True)
+        self.assertIn("huawei_exporter_scrape_success 0", stale_body)
+        self.assertNotIn("huawei_network_traffic_rate", stale_body)
 
 
 if __name__ == "__main__":
