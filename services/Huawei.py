@@ -68,8 +68,13 @@ def compute_scram_client_proof(
 
 
 def is_session_expired_response(status_code: int, text: str, data: Any) -> bool:
-    """Detect HTTP 401/403, login HTML redirects, or Huawei CSRF/session error payloads."""
-    if status_code in (401, 403):
+    """Detect HTTP 401/403/404, login HTML redirects, or Huawei CSRF/session error payloads.
+
+    Huawei HarmonyOS/HiLink routers return HTTP 404 with an empty body on
+    authenticated API routes (e.g. `/api/system/HostInfo`) once `SessionID_R3`
+    expires (~5 minutes).
+    """
+    if status_code in (401, 403, 404):
         return True
     if isinstance(data, dict):
         err = data.get("err")
@@ -218,12 +223,17 @@ class HuaweiClient:
 
         if is_session_expired_response(resp.status_code, resp.text, data):
             if allow_reauth:
-                logger.warning("Session/CSRF expired on %s (HTTP %s); re-authenticating", path, resp.status_code)
+                logger.info("Session/CSRF expired on %s (HTTP %s); re-authenticating", path, resp.status_code)
                 self.login()
                 return self.get_json(path, allow_reauth=False)
+            self._authenticated = False
             raise HuaweiAuthError(f"Authentication failed on {path} after session renewal (HTTP {resp.status_code})")
 
-        resp.raise_for_status()
+        try:
+            resp.raise_for_status()
+        except Exception:
+            self._authenticated = False
+            raise
         if parse_error is not None:
             raise HuaweiClientError(f"Invalid JSON from {path}: {parse_error}") from parse_error
 
