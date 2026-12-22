@@ -1,13 +1,13 @@
-Release Notes - v26.52.002
+Release Notes - v26.52.003
 
-Abaixo estão as notas de atualização para a versão v26.52.002. Esta versão tem como foco principal o aumento da resiliência na comunicação com a API da Huawei, implementando mecanismos automáticos de renovação de sessão e mitigação de estados obsoletos (*stale*). Com essas melhorias estruturais e a adição de cobertura de testes unitários, garante-se maior estabilidade na coleta contínua de métricas sem interrupções operacionais causadas por sessões expiradas.
+Abaixo estão as notas de atualização para a versão v26.52.003. Esta versão introduz a instrumentação e exportação de métricas de taxa de enlace (link rate) Wi-Fi para o Prometheus, ampliando a observabilidade sobre o desempenho de rede dos dispositivos monitorados. Com isso, torna-se possível identificar degradações de conectividade sem fio com maior precisão e enriquecer dashboards operacionais e alertas técnicos.
 
 ## 🚀 Features
-*(Nenhuma alteração desta categoria nesta versão)*
+* **Métricas / Monitoramento:** Implementação da coleta e exposição da métrica de taxa de enlace Wi-Fi (link rate) para raspagem pelo Prometheus, permitindo o acompanhamento em tempo real da velocidade de negociação da interface sem fio dos dispositivos. Essa adição visa sanar a falta de visibilidade sobre a camada física de conexão dos equipamentos suportados (como modems/roteadores Huawei), possibilitando que equipes de operação e engenharia identifiquem gargalos de throughput e instabilidades de sinal antes que afetem criticamente o usuário final (`services/Metrics.py`).
+  * *Commit: `345a8ec` | Autor: @krlsedu*
 
 ## 🐛 Fixes
-* **Huawei Service / Sessão:** Implementada a renovação automática da sessão ao identificar respostas com status HTTP 404 e adicionado mecanismo de proteção contra dados ou conexões obsoletas (*stale session*), assegurando nova autenticação transparente antes de reexecutar as chamadas. Essa alteração foi motivada por falhas intermitentes em requisições de métricas onde a API externa invalidava o identificador de sessão sem aviso explícito, resultando em erros 404 contínuos e retenção de conexões inoperantes. Como impacto direto, a coleta de dados de métricas passa a ser autorrecuperável, evitando degradação nos serviços dependentes e eliminando a necessidade de reinicializações manuais da aplicação (`services/Huawei.py`).
-  * *Commit: `2ec7472` | Autor: @krlsedu*
+*(Nenhuma alteração desta categoria nesta versão)*
 
 ## 🔧 Chore
 *(Nenhuma alteração desta categoria nesta versão)*
