@@ -325,6 +325,7 @@ class TestMeshAndMetrics(unittest.TestCase):
         # Mesh labels & RSSI present
         self.assertIn('host="OutdoorCam", direction="tx", unit="Kbps", mesh_node="HUAWEI-AX3S", interface="2.4GHz"', prom1)
         self.assertIn('huawei_device_rssi_dbm{host="OutdoorCam", mac="CC:CC:CC:CC:CC:01", mesh_node="HUAWEI-AX3S", interface="2.4GHz"} -62', prom1)
+        self.assertIn('huawei_device_link_rate_mbps{host="Laptop", mac="AA:AA:AA:AA:AA:01", mesh_node="HUAWEI WiFi AX3 Pro", interface="5GHz"} 1201', prom1)
         self.assertIn('huawei_mesh_node_online{mesh_node="HUAWEI-AX3S", role="satellite", mac="BB:BB:BB:BB:BB:01"} 1', prom1)
 
         # ClickHouse schema compatibility (timestamp, host, data) + enriched JSON
