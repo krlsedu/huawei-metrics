@@ -1,13 +1,13 @@
-Release Notes - v26.52.003
+Release Notes - v26.52.004
 
-Abaixo estão as notas de atualização para a versão v26.52.003. Esta versão introduz a instrumentação e exportação de métricas de taxa de enlace (link rate) Wi-Fi para o Prometheus, ampliando a observabilidade sobre o desempenho de rede dos dispositivos monitorados. Com isso, torna-se possível identificar degradações de conectividade sem fio com maior precisão e enriquecer dashboards operacionais e alertas técnicos.
+Abaixo estão as notas de atualização para a versão v26.52.004. Esta versão foca na estabilização e precisão do cálculo de métricas de rede para equipamentos Huawei, eliminando flutuações anômalas nas séries temporais de tráfego. Com a correção do comportamento de dente de serra no throughput LAN e a adição de testes automatizados dedicados, garante-se maior confiabilidade na observabilidade e no monitoramento de performance da infraestrutura.
 
 ## 🚀 Features
-* **Métricas / Monitoramento:** Implementação da coleta e exposição da métrica de taxa de enlace Wi-Fi (link rate) para raspagem pelo Prometheus, permitindo o acompanhamento em tempo real da velocidade de negociação da interface sem fio dos dispositivos. Essa adição visa sanar a falta de visibilidade sobre a camada física de conexão dos equipamentos suportados (como modems/roteadores Huawei), possibilitando que equipes de operação e engenharia identifiquem gargalos de throughput e instabilidades de sinal antes que afetem criticamente o usuário final (`services/Metrics.py`).
-  * *Commit: `345a8ec` | Autor: @krlsedu*
+*(Nenhuma alteração desta categoria nesta versão)*
 
 ## 🐛 Fixes
-*(Nenhuma alteração desta categoria nesta versão)*
+* **Métricas / Huawei:** Correção do comportamento de dente de serra (oscilações espúrias e alternâncias bruscas de picos e vales) observado na consolidação da taxa de transmissão da interface LAN. A lógica de coleta e cálculo diferencial de tráfego foi reestruturada para tratar adequadamente variações de contadores e intervalos de amostragem, assegurando curvas de consumo suaves e fidedignas aos dashboards de monitoramento (`services/Metrics.py`).
+  * *Commit: `e9d53a6` | Autor: @krlsedu*
 
 ## 🔧 Chore
 *(Nenhuma alteração desta categoria nesta versão)*
