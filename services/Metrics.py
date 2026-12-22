@@ -1,6 +1,7 @@
 import datetime
 import json
 import math
+import os
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -214,10 +215,15 @@ def parse_mesh_topology(
 class MetricsCollector:
     """Stateful, counter-reset-safe metrics processor for Prometheus and ClickHouse."""
 
-    def __init__(self, metric_name: str = "network_traffic"):
+    def __init__(self, metric_name: str = "network_traffic", idle_timeout_seconds: Optional[float] = None):
         self.metric_name = metric_name
-        # Previous readings per (device_key, direction) -> (sum_kb, timestamp_seconds)
-        self._prev_state: Dict[Tuple[str, str], Tuple[float, float]] = {}
+        self.idle_timeout_seconds = float(
+            idle_timeout_seconds
+            if idle_timeout_seconds is not None
+            else os.getenv("RATE_IDLE_TIMEOUT_SECONDS", "65")
+        )
+        # Previous readings per (device_key, direction) -> (last_val_kb, last_ts_seconds, last_rate_kbs)
+        self._prev_state: Dict[Tuple[str, str], Tuple[float, float, float]] = {}
 
     def _compute_lan_counter(
         self,
@@ -226,29 +232,41 @@ class MetricsCollector:
         current_kb: float,
         now_ts: float,
     ) -> Tuple[float, float, float]:
-        """Compute (rate_kbs, interval_kb, total_kb) with counter-reset protection."""
+        """Compute (rate_kbs, interval_kb, total_kb) with counter-reset and 30s-flush smoothing.
+
+        Huawei AX3 Pro firmware flushes cumulative TxKBytes/RxKBytes roughly every ~30s.
+        On intermediate ticks where `value == prev_val`, we keep `prev_ts` anchored to the
+        last real update and hold `prev_rate` until `idle_timeout_seconds` elapses, avoiding
+        sawtooth drops to 0 and 2x/3x artificial spikes while emitting `interval_kb = 0.0`
+        so cumulative byte totals are never double-counted.
+        """
         value = max(0.0, current_kb)
         key = (device_key, direction)
         prev = self._prev_state.get(key)
 
         if prev is None:
-            rate_kbs = 0.0
-            interval_kb = 0.0
-        else:
-            prev_val, prev_ts = prev
-            delta_time = now_ts - prev_ts
-            if value < prev_val:
-                # Counter reset (router reboot or client reconnect): never emit negative delta/rate
-                interval_kb = 0.0
-                rate_kbs = 0.0
-            elif value == prev_val:
-                interval_kb = 0.0
-                rate_kbs = 0.0
-            else:
-                interval_kb = value - prev_val
-                rate_kbs = (interval_kb / delta_time) if delta_time > 0 else 0.0
+            self._prev_state[key] = (value, now_ts, 0.0)
+            return 0.0, 0.0, value
 
-        self._prev_state[key] = (value, now_ts)
+        prev_val, prev_ts, prev_rate = prev
+        if value < prev_val:
+            # Counter reset (router reboot or client reconnect): never emit negative delta/rate
+            self._prev_state[key] = (value, now_ts, 0.0)
+            return 0.0, 0.0, value
+
+        if value == prev_val:
+            elapsed = max(0.0, now_ts - prev_ts)
+            if elapsed <= self.idle_timeout_seconds:
+                # Hold last known real rate while waiting for the router's ~30s counter flush
+                return prev_rate, 0.0, value
+            # Truly idle beyond timeout: drop rate to 0 and advance anchor so future bursts aren't diluted
+            self._prev_state[key] = (value, now_ts, 0.0)
+            return 0.0, 0.0, value
+
+        delta_time = now_ts - prev_ts
+        interval_kb = value - prev_val
+        rate_kbs = (interval_kb / delta_time) if delta_time > 0 else 0.0
+        self._prev_state[key] = (value, now_ts, rate_kbs)
         return rate_kbs, interval_kb, value
 
     def _compute_wan_bandwidth(
@@ -267,12 +285,12 @@ class MetricsCollector:
             interval_kb = 0.0
             total_kb = 0.0
         else:
-            prev_total, prev_ts = prev
+            prev_total, prev_ts, _ = prev
             delta_time = max(0.0, now_ts - prev_ts)
             interval_kb = rate_kbs * delta_time
             total_kb = prev_total + interval_kb
 
-        self._prev_state[key] = (total_kb, now_ts)
+        self._prev_state[key] = (total_kb, now_ts, rate_kbs)
         return rate_kbs, interval_kb, total_kb
 
     def process_scrape(

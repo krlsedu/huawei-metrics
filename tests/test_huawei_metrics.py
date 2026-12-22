@@ -365,6 +365,51 @@ class TestMeshAndMetrics(unittest.TestCase):
         snap = collector.process_scrape(raw, now_ts=1000.0)
         self.assertIn("huawei_network_traffic_rate", snap["prometheus_text"])
 
+    def test_30s_flush_cycle_no_sawtooth_and_idle_timeout(self):
+        """Regression test for Task #209: 30s router flush on 15s scrape loop."""
+        collector = MetricsCollector(idle_timeout_seconds=65.0)
+        dt = datetime.datetime(2026, 12, 22, 9, 0, 0, tzinfo=datetime.timezone.utc)
+
+        def laptop_tx(snap):
+            rec = next(r for r in snap["json_metrics"] if r["host"] == "Laptop" and r["data"]["interface"] == "5GHz")
+            return rec["data"]["tx_rate_kbps"], rec["data"]["tx_interval_traffic_kb"]
+
+        # t=0: initial reading 1000 KB
+        s0 = collector.process_scrape(_make_sample_raw_data("1000", "2000"), now_ts=1000.0, now_dt=dt)
+        self.assertEqual(laptop_tx(s0), (0.0, 0.0))
+
+        # t=15: router hasn't flushed yet (still 1000 KB) -> rate 0, interval 0, anchor stays at t=0
+        s1 = collector.process_scrape(_make_sample_raw_data("1000", "2000"), now_ts=1015.0, now_dt=dt)
+        self.assertEqual(laptop_tx(s1), (0.0, 0.0))
+
+        # t=30: router flushes +300 KB over 30s -> real rate = (300/30)*8 = 80 Kbps (NOT 160 Kbps!)
+        s2 = collector.process_scrape(_make_sample_raw_data("1300", "2000"), now_ts=1030.0, now_dt=dt)
+        rate2, interval2 = laptop_tx(s2)
+        self.assertAlmostEqual(rate2, 80.0)
+        self.assertAlmostEqual(interval2, 300.0)
+
+        # t=45: intermediate tick without flush -> holds 80 Kbps (no sawtooth drop to 0) AND interval_kb == 0 (no double-count)
+        s3 = collector.process_scrape(_make_sample_raw_data("1300", "2000"), now_ts=1045.0, now_dt=dt)
+        rate3, interval3 = laptop_tx(s3)
+        self.assertAlmostEqual(rate3, 80.0)
+        self.assertEqual(interval3, 0.0)
+
+        # t=60: next 30s flush (+300 KB over 30s) -> stays steady at 80 Kbps
+        s4 = collector.process_scrape(_make_sample_raw_data("1600", "2000"), now_ts=1060.0, now_dt=dt)
+        rate4, interval4 = laptop_tx(s4)
+        self.assertAlmostEqual(rate4, 80.0)
+        self.assertAlmostEqual(interval4, 300.0)
+
+        # t=130 (+70s > idle_timeout=65s without change): drops cleanly to 0.0
+        s5 = collector.process_scrape(_make_sample_raw_data("1600", "2000"), now_ts=1130.0, now_dt=dt)
+        self.assertEqual(laptop_tx(s5), (0.0, 0.0))
+
+        # t=145 (+15s after idle reset): new burst of +150 KB uses 15s anchor (80 Kbps), not diluted over 85s
+        s6 = collector.process_scrape(_make_sample_raw_data("1750", "2000"), now_ts=1145.0, now_dt=dt)
+        rate6, interval6 = laptop_tx(s6)
+        self.assertAlmostEqual(rate6, 80.0)
+        self.assertAlmostEqual(interval6, 150.0)
+
 
 class TestClickHouseOptional(unittest.TestCase):
     def test_disabled_when_ch_host_unset(self):
