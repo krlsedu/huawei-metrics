@@ -25,6 +25,7 @@ It authenticates directly via Huawei's native **SCRAM-SHA256** HTTP API (zero Se
 | `HUAWEI_PASSWORD` | Yes | — | Router admin password |
 | `HUAWEI_TIMEOUT` | No | `10` | HTTP timeout in seconds per router request |
 | `TIME_SLEEP` | No | `15` | Scrape interval in seconds |
+| `RATE_IDLE_TIMEOUT_SECONDS` | No | `65` | Hold last valid LAN rate during router flush gaps before dropping to `0` |
 | `HEALTH_MAX_AGE_SECONDS` | No | `max(TIME_SLEEP*3, 60)` | Max age of last valid scrape before `/health` returns `503` |
 | `PORT` | No | `5000` | HTTP listen port |
 | `WSGI_THREADS` | No | `8` | Waitress worker threads |
