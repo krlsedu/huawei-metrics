@@ -576,6 +576,21 @@ class MetricsCollector:
                 )
                 lines.append(f"huawei_device_signal_quality{labels} {rec['signal_quality']}")
 
+        link_rate_records = [r for r in active_records if (r["link_rate_mbps"] or 0) > 0]
+        if link_rate_records:
+            lines.append("# HELP huawei_device_link_rate_mbps Negotiated Wi-Fi PHY link rate in Mbps for active wireless devices")
+            lines.append("# TYPE huawei_device_link_rate_mbps gauge")
+            for rec in link_rate_records:
+                labels = _format_labels(
+                    {
+                        "host": rec["prom_host"],
+                        "mac": rec["mac"],
+                        "mesh_node": rec["mesh_node"],
+                        "interface": rec["interface"],
+                    }
+                )
+                lines.append(f"huawei_device_link_rate_mbps{labels} {rec['link_rate_mbps']}")
+
         # 5. HarmonyOS Mesh+ node status and client counts
         if mesh_nodes:
             lines.append("# HELP huawei_mesh_node_online HarmonyOS Mesh+ node online status (1=online, 0=offline)")

@@ -51,6 +51,7 @@ It authenticates directly via Huawei's native **SCRAM-SHA256** HTTP API (zero Se
 - `huawei_network_traffic_sum{host, direction, unit="KBytes", mesh_node, interface}`
 - `huawei_device_rssi_dbm{host, mac, mesh_node, interface}`
 - `huawei_device_signal_quality{host, mac, mesh_node, interface}`
+- `huawei_device_link_rate_mbps{host, mac, mesh_node, interface}`
 - `huawei_mesh_node_online{mesh_node, role, mac}`
 - `huawei_mesh_node_clients{mesh_node, role}`
 - `huawei_devices_online_total` / `huawei_devices_offline_total`
