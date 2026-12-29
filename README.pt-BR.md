@@ -46,9 +46,9 @@ flowchart LR
 | Papel | Modelo / Firmware Testado | Observações |
 | :--- | :--- | :--- |
 | **Roteador Principal** | Huawei WiFi AX3 Pro (HarmonyOS 3.0.3 / HiLink) | Suporte completo: tráfego LAN/WAN, RSSI Wi-Fi, link rate, deviceinfo, status WAN e topologia Mesh. |
-| **Satélite Mesh** | Huawei WiFi AX3S / satélites HarmonyOS Mesh+ | Clientes conectados aparecem na topologia com `mesh_node`, `interface`, `rssi_dbm`, `signal_quality` e `link_rate_mbps`. *(Ver nota abaixo.)* |
+| **Satélite Mesh** | Huawei WiFi AX3S / satélites HarmonyOS Mesh+ | Clientes conectados aparecem na topologia com `mesh_node`, `interface`, `rssi_dbm`, `signal_quality`, `link_rate_mbps` e tráfego WAN ao vivo integrado via `UpRate`/`DownRate`. *(Ver nota abaixo.)* |
 
-> **Limitação conhecida do firmware AX3 Pro (Satélites Mesh):** O firmware HarmonyOS 3.0.3 do AX3 Pro não atualiza os contadores `TxKBytes`/`RxKBytes` de clientes conectados ao nó satélite — apenas RSSI, qualidade de sinal, link rate, IP e topologia/roaming Mesh são atualizados pelo roteador para esses clientes.
+> **Nota do firmware AX3 Pro (Satélites Mesh):** O firmware HarmonyOS 3.0.3 do AX3 Pro congela os contadores acumulados `TxKBytes`/`RxKBytes` para clientes conectados ao nó satélite, mas continua reportando ao vivo `UpRate`/`DownRate` (KB/s de tráfego WAN) em `/api/system/HostInfo`. O `huawei-metrics` integra automaticamente `UpRate`/`DownRate` para clientes de satélites (mantendo acumuladores monotônicos em roaming) e preserva a contagem exata `TxKBytes`/`RxKBytes` (LAN + WAN) no roteador principal.
 
 Outros roteadores Huawei HarmonyOS / HiLink que exponham `/api/system/user_login_nonce`, `/api/system/user_login_proof`, `/api/system/HostInfo` e `/api/ntwk/wan?type=active` também são compatíveis. Endpoints opcionais (`/api/device/topology`, `/api/ntwk/wandetect`, `/api/system/deviceinfo`) degradam de forma segura caso não sejam suportados.
 

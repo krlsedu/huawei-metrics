@@ -462,6 +462,10 @@ class MetricsCollector:
         )
         # Previous readings per (device_key, direction) -> (last_val_kb, last_ts_seconds, last_rate_kbs)
         self._prev_state: Dict[Tuple[str, str], Tuple[float, float, float]] = {}
+        # Dedicated monotonic state for Mesh satellite clients (integrated from live UpRate/DownRate KB/s)
+        self._sat_state: Dict[Tuple[str, str], Tuple[float, float, float]] = {}
+        self._sat_active_last_scrape: set = set()
+        self._max_rate_delta_seconds: float = max(self.idle_timeout_seconds, 120.0)
 
     def _compute_lan_counter(
         self,
@@ -530,6 +534,42 @@ class MetricsCollector:
 
         self._prev_state[key] = (total_kb, now_ts, rate_kbs)
         return rate_kbs, interval_kb, total_kb
+
+    def _compute_satellite_rate(
+        self,
+        device_key: str,
+        direction: str,
+        rate_kbs: float,
+        now_ts: float,
+    ) -> Tuple[float, float, float]:
+        """Compute (rate_kbs, interval_kb, total_kb) from live UpRate/DownRate (KB/s) on Mesh satellites.
+
+        On Huawei HarmonyOS Mesh+, `/api/system/HostInfo` freezes cumulative TxKBytes/RxKBytes
+        for clients connected to satellite nodes while still reporting live WAN UpRate/DownRate
+        in KB/s. Integrating the live rate preserves accurate satellite throughput and totals,
+        keeping a monotonic per-device accumulator across roaming/reconnects without gap spikes.
+        """
+        rate = max(0.0, rate_kbs)
+        key = (device_key, direction)
+        prev = self._sat_state.get(key)
+
+        if prev is None:
+            self._sat_state[key] = (0.0, now_ts, rate)
+            return rate, 0.0, 0.0
+
+        prev_total, prev_ts, _ = prev
+        if key not in self._sat_active_last_scrape:
+            self._sat_state[key] = (prev_total, now_ts, rate)
+            return rate, 0.0, prev_total
+
+        delta_time = max(0.0, now_ts - prev_ts)
+        if delta_time > self._max_rate_delta_seconds:
+            delta_time = 0.0
+
+        interval_kb = rate * delta_time
+        total_kb = prev_total + interval_kb
+        self._sat_state[key] = (total_kb, now_ts, rate)
+        return rate, interval_kb, total_kb
 
     def process_scrape(
         self,
@@ -608,6 +648,7 @@ class MetricsCollector:
         guest_online_count = 0
         active_records: List[Dict[str, Any]] = []
         active_keys = set()
+        active_sat_keys = set()
 
         for item in hosts:
             if item.get("Active") is True:
@@ -625,14 +666,23 @@ class MetricsCollector:
             mesh_node = mac_to_node.get(mac, primary_name)
             rssi_dbm, signal_quality = extract_rssi(item)
 
-            tx_kb = _safe_float(item.get("TxKBytes"), 0.0)
-            rx_kb = _safe_float(item.get("RxKBytes"), 0.0)
+            is_slave = bool(item.get("IsSlave"))
+            is_satellite_client = (mesh_node != primary_name) and not is_slave
 
-            tx_rate, tx_count, tx_sum = self._compute_lan_counter(device_key, "tx", tx_kb, ts)
-            rx_rate, rx_count, rx_sum = self._compute_lan_counter(device_key, "rx", rx_kb, ts)
-
-            active_keys.add((device_key, "tx"))
-            active_keys.add((device_key, "rx"))
+            if is_satellite_client:
+                up_kbs = _safe_float(item.get("UpRate"), 0.0)
+                down_kbs = _safe_float(item.get("DownRate"), 0.0)
+                tx_rate, tx_count, tx_sum = self._compute_satellite_rate(device_key, "tx", up_kbs, ts)
+                rx_rate, rx_count, rx_sum = self._compute_satellite_rate(device_key, "rx", down_kbs, ts)
+                active_sat_keys.add((device_key, "tx"))
+                active_sat_keys.add((device_key, "rx"))
+            else:
+                tx_kb = _safe_float(item.get("TxKBytes"), 0.0)
+                rx_kb = _safe_float(item.get("RxKBytes"), 0.0)
+                tx_rate, tx_count, tx_sum = self._compute_lan_counter(device_key, "tx", tx_kb, ts)
+                rx_rate, rx_count, rx_sum = self._compute_lan_counter(device_key, "rx", rx_kb, ts)
+                active_keys.add((device_key, "tx"))
+                active_keys.add((device_key, "rx"))
 
             active_records.append(
                 {
@@ -696,6 +746,7 @@ class MetricsCollector:
         stale_keys = [k for k in self._prev_state if k not in active_keys]
         for k in stale_keys:
             del self._prev_state[k]
+        self._sat_active_last_scrape = active_sat_keys
 
         # Ensure Prometheus label uniqueness if two distinct active devices share (host, mesh_node, interface)
         seen_label_combos: Dict[Tuple[str, str, str], int] = {}

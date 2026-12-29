@@ -742,6 +742,132 @@ class TestExtendedNodeTelemetryTask231(unittest.TestCase):
             self.assertEqual(r3["current_version"], "2.1.0.202")
             self.assertEqual(opt_mock.call_count, 2)
 
+    def test_satellite_client_uses_uprate_downrate_when_counters_frozen(self):
+        """Regression test for Task #232: satellite clients integrate live UpRate/DownRate (KB/s)."""
+        collector = MetricsCollector()
+        dt = datetime.datetime(2026, 12, 29, 19, 30, 0, tzinfo=datetime.timezone.utc)
+
+        def _raw(up_rate, down_rate):
+            raw = _make_sample_raw_data("1000", "2000", tx_sat="4347528", rx_sat="266404")
+            cam = next(h for h in raw["hosts"] if h["ID"] == "host-sat-cam")
+            cam["UpRate"] = up_rate
+            cam["DownRate"] = down_rate
+            return raw
+
+        def _cam(snap):
+            return next(r["data"] for r in snap["json_metrics"] if r["host"] == "OutdoorCam")
+
+        # Tick 1 (t=1000): immediate rate in Kbps, interval=0, total=0
+        s1 = collector.process_scrape(_raw(220, 3), now_ts=1000.0, now_dt=dt)
+        c1 = _cam(s1)
+        self.assertEqual(c1["mesh_node"], "HUAWEI-AX3S")
+        self.assertAlmostEqual(c1["tx_rate_kbps"], 1760.0)
+        self.assertAlmostEqual(c1["rx_rate_kbps"], 24.0)
+        self.assertEqual(c1["tx_interval_traffic_kb"], 0.0)
+        self.assertEqual(c1["rx_interval_traffic_kb"], 0.0)
+        self.assertEqual(c1["tx_total_accumulated_kb"], 0.0)
+        self.assertEqual(c1["rx_total_accumulated_kb"], 0.0)
+
+        # Tick 2 (t=1015, +15s): integrates 220*15=3300 KB tx and 3*15=45 KB rx
+        s2 = collector.process_scrape(_raw(220, 3), now_ts=1015.0, now_dt=dt)
+        c2 = _cam(s2)
+        self.assertAlmostEqual(c2["tx_rate_kbps"], 1760.0)
+        self.assertAlmostEqual(c2["rx_rate_kbps"], 24.0)
+        self.assertAlmostEqual(c2["tx_interval_traffic_kb"], 3300.0)
+        self.assertAlmostEqual(c2["rx_interval_traffic_kb"], 45.0)
+        self.assertAlmostEqual(c2["tx_total_accumulated_kb"], 3300.0)
+        self.assertAlmostEqual(c2["rx_total_accumulated_kb"], 45.0)
+
+        # Satellite node itself (IsSlave=True) stays at 0 (no double-counting children)
+        sat_node = next(r["data"] for r in s2["json_metrics"] if r["host"] == "HUAWEI-AX3S")
+        self.assertEqual(sat_node["tx_rate_kbps"], 0.0)
+        self.assertEqual(sat_node["tx_interval_traffic_kb"], 0.0)
+
+        # Tick 3 (t=1030, idle): drops to 0 rate, keeps monotonic total_kb
+        s3 = collector.process_scrape(_raw(0, 0), now_ts=1030.0, now_dt=dt)
+        c3 = _cam(s3)
+        self.assertEqual(c3["tx_rate_kbps"], 0.0)
+        self.assertEqual(c3["tx_interval_traffic_kb"], 0.0)
+        self.assertAlmostEqual(c3["tx_total_accumulated_kb"], 3300.0)
+        self.assertAlmostEqual(c3["rx_total_accumulated_kb"], 45.0)
+
+    def test_satellite_roaming_primary_and_back_no_spikes(self):
+        """Roaming primary -> satellite -> primary -> satellite must not produce phantom spikes or counter resets."""
+        collector = MetricsCollector()
+        dt = datetime.datetime(2026, 12, 29, 19, 30, 0, tzinfo=datetime.timezone.utc)
+
+        def _make_roam(on_satellite: bool, tx_kb: str, up_rate: int):
+            raw = _make_sample_raw_data()
+            if not on_satellite:
+                # Move CC:CC:CC:CC:CC:01 from satellite to primary in topology
+                raw["topology"][1]["ConnectedDevices"] = []
+                raw["topology"].append(
+                    {"MACAddress": "CC:CC:CC:CC:CC:01", "Active": True, "HiLinkType": "None", "ConnectedDevices": []}
+                )
+            cam = next(h for h in raw["hosts"] if h["ID"] == "host-sat-cam")
+            cam["TxKBytes"] = tx_kb
+            cam["RxKBytes"] = "100"
+            cam["UpRate"] = up_rate
+            cam["DownRate"] = 0
+            return raw
+
+        def _cam(snap):
+            return next(r["data"] for r in snap["json_metrics"] if r["host"] == "OutdoorCam")
+
+        # Primary baseline + flush (+300 KB in 30s -> 80 Kbps)
+        collector.process_scrape(_make_roam(False, "1000", 0), now_ts=1000.0, now_dt=dt)
+        p2 = _cam(collector.process_scrape(_make_roam(False, "1300", 0), now_ts=1030.0, now_dt=dt))
+        self.assertAlmostEqual(p2["tx_rate_kbps"], 80.0)
+        self.assertAlmostEqual(p2["tx_interval_traffic_kb"], 300.0)
+
+        # Roam to satellite: TxKBytes frozen at 1300, UpRate=100 KB/s (800 Kbps)
+        sat1 = _cam(collector.process_scrape(_make_roam(True, "1300", 100), now_ts=1045.0, now_dt=dt))
+        self.assertAlmostEqual(sat1["tx_rate_kbps"], 800.0)
+        self.assertEqual(sat1["tx_interval_traffic_kb"], 0.0)
+        self.assertEqual(sat1["tx_total_accumulated_kb"], 0.0)
+
+        sat2 = _cam(collector.process_scrape(_make_roam(True, "1300", 100), now_ts=1060.0, now_dt=dt))
+        self.assertAlmostEqual(sat2["tx_interval_traffic_kb"], 1500.0)
+        self.assertAlmostEqual(sat2["tx_total_accumulated_kb"], 1500.0)
+
+        # Roam back to primary: clean baseline without bogus delta
+        back1 = _cam(collector.process_scrape(_make_roam(False, "1300", 0), now_ts=1075.0, now_dt=dt))
+        self.assertEqual(back1["tx_interval_traffic_kb"], 0.0)
+        back2 = _cam(collector.process_scrape(_make_roam(False, "1450", 0), now_ts=1090.0, now_dt=dt))
+        self.assertAlmostEqual(back2["tx_interval_traffic_kb"], 150.0)
+        self.assertAlmostEqual(back2["tx_rate_kbps"], 80.0)
+
+        # Roam back to satellite 1 hour later: monotonic total preserved at 1500.0, interval=0 (no 3600s spike!)
+        sat3 = _cam(collector.process_scrape(_make_roam(True, "1450", 50), now_ts=4690.0, now_dt=dt))
+        self.assertAlmostEqual(sat3["tx_rate_kbps"], 400.0)
+        self.assertEqual(sat3["tx_interval_traffic_kb"], 0.0)
+        self.assertAlmostEqual(sat3["tx_total_accumulated_kb"], 1500.0)
+
+        sat4 = _cam(collector.process_scrape(_make_roam(True, "1450", 50), now_ts=4705.0, now_dt=dt))
+        self.assertAlmostEqual(sat4["tx_interval_traffic_kb"], 750.0)
+        self.assertAlmostEqual(sat4["tx_total_accumulated_kb"], 2250.0)
+
+    def test_satellite_gap_beyond_max_delta_does_not_spike(self):
+        collector = MetricsCollector(idle_timeout_seconds=65.0)
+        dt = datetime.datetime(2026, 12, 29, 19, 30, 0, tzinfo=datetime.timezone.utc)
+
+        raw = _make_sample_raw_data()
+        cam = next(h for h in raw["hosts"] if h["ID"] == "host-sat-cam")
+        cam["UpRate"] = 100
+        cam["DownRate"] = 20
+
+        collector.process_scrape(raw, now_ts=1000.0, now_dt=dt)
+        s2 = collector.process_scrape(raw, now_ts=1015.0, now_dt=dt)
+        c2 = next(r["data"] for r in s2["json_metrics"] if r["host"] == "OutdoorCam")
+        self.assertAlmostEqual(c2["tx_total_accumulated_kb"], 1500.0)
+
+        # 300s scraper outage (> max_rate_delta_seconds=120s): rate emitted, interval=0, no 30,000 KB spike
+        s3 = collector.process_scrape(raw, now_ts=1315.0, now_dt=dt)
+        c3 = next(r["data"] for r in s3["json_metrics"] if r["host"] == "OutdoorCam")
+        self.assertAlmostEqual(c3["tx_rate_kbps"], 800.0)
+        self.assertEqual(c3["tx_interval_traffic_kb"], 0.0)
+        self.assertAlmostEqual(c3["tx_total_accumulated_kb"], 1500.0)
+
 
 if __name__ == "__main__":
     unittest.main()

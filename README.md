@@ -46,9 +46,9 @@ flowchart LR
 | Role | Tested Model / Firmware | Notes |
 | :--- | :--- | :--- |
 | **Primary Router** | Huawei WiFi AX3 Pro (HarmonyOS 3.0.3 / HiLink) | Full support: LAN/WAN traffic, Wi-Fi RSSI, link rate, deviceinfo, WAN status, Mesh topology. |
-| **Mesh Satellite** | Huawei WiFi AX3S / HarmonyOS Mesh+ satellites | Connected clients appear in topology with `mesh_node`, `interface`, `rssi_dbm`, `signal_quality`, and `link_rate_mbps`. *(See Mesh firmware note below.)* |
+| **Mesh Satellite** | Huawei WiFi AX3S / HarmonyOS Mesh+ satellites | Connected clients appear in topology with `mesh_node`, `interface`, `rssi_dbm`, `signal_quality`, `link_rate_mbps`, and live WAN traffic integrated from `UpRate`/`DownRate`. *(See Mesh firmware note below.)* |
 
-> **Known Huawei AX3 Pro Firmware Note (Mesh Satellites):** HarmonyOS 3.0.3 on the AX3 Pro does not update `TxKBytes`/`RxKBytes` counters for clients connected to a satellite node — only RSSI, signal quality, link rate, IP, and Mesh topology/roaming are updated by the firmware for satellite clients.
+> **Known Huawei AX3 Pro Firmware Note (Mesh Satellites):** HarmonyOS 3.0.3 on the AX3 Pro freezes cumulative `TxKBytes`/`RxKBytes` counters for clients connected to a satellite node, while still populating live WAN `UpRate`/`DownRate` (KB/s) on `/api/system/HostInfo`. `huawei-metrics` automatically integrates `UpRate`/`DownRate` for satellite clients (matching WAN integration with monotonic counters across roaming) while keeping exact `TxKBytes`/`RxKBytes` LAN+WAN accounting on the primary router.
 
 Other Huawei HarmonyOS / HiLink routers exposing `/api/system/user_login_nonce`, `/api/system/user_login_proof`, `/api/system/HostInfo`, and `/api/ntwk/wan?type=active` are expected to work as well. Optional endpoints (`/api/device/topology`, `/api/ntwk/wandetect`, `/api/system/deviceinfo`) degrade gracefully if unsupported.
 

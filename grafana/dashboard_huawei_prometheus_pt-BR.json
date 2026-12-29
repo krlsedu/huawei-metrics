@@ -2072,7 +2072,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sort_desc(sum by (host) (max by (host, direction, link_type) (label_replace(increase(huawei_network_traffic_sum{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\", direction=\"rx\"}[$__range]), \"link_type\", \"wifi\", \"interface\", \"(?i).*(ghz|wi-?fi|wlan).*\"))) * 1024)",
+          "expr": "sort_desc(sum by (host) (max by (host, mesh_node, direction, link_type) (label_replace(increase(huawei_network_traffic_sum{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\", direction=\"rx\"}[$__range]), \"link_type\", \"wifi\", \"interface\", \"(?i).*(ghz|wi-?fi|wlan).*\"))) * 1024)",
           "format": "table",
           "instant": true,
           "legendFormat": "",
@@ -2168,7 +2168,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sort_desc(sum by (host) (max by (host, direction, link_type) (label_replace(increase(huawei_network_traffic_sum{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\", direction=\"tx\"}[$__range]), \"link_type\", \"wifi\", \"interface\", \"(?i).*(ghz|wi-?fi|wlan).*\"))) * 1024)",
+          "expr": "sort_desc(sum by (host) (max by (host, mesh_node, direction, link_type) (label_replace(increase(huawei_network_traffic_sum{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\", direction=\"tx\"}[$__range]), \"link_type\", \"wifi\", \"interface\", \"(?i).*(ghz|wi-?fi|wlan).*\"))) * 1024)",
           "format": "table",
           "instant": true,
           "legendFormat": "",
@@ -2264,7 +2264,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sort_desc(sum by (host) (max by (host, direction, link_type) (label_replace(increase(huawei_network_traffic_sum{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\"}[$__range]), \"link_type\", \"wifi\", \"interface\", \"(?i).*(ghz|wi-?fi|wlan).*\"))) * 1024)",
+          "expr": "sort_desc(sum by (host) (max by (host, mesh_node, direction, link_type) (label_replace(increase(huawei_network_traffic_sum{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\"}[$__range]), \"link_type\", \"wifi\", \"interface\", \"(?i).*(ghz|wi-?fi|wlan).*\"))) * 1024)",
           "format": "table",
           "instant": true,
           "legendFormat": "",
