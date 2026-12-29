@@ -1129,7 +1129,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "huawei_device_rssi_dbm{mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"} and on(host, mesh_node, interface) (huawei_device_rssi_dbm @ end())",
+          "expr": "huawei_device_rssi_dbm{mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"}",
           "instant": false,
           "legendFormat": "{{host}} [{{mesh_node}} · {{interface}}]",
           "range": true,
@@ -1234,7 +1234,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(huawei_network_traffic_rate{host!=\"Wan\", direction=\"rx\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"} * 1000) and on(host, mesh_node, interface) (huawei_network_traffic_rate{direction=\"rx\"} @ end())",
+          "expr": "huawei_network_traffic_rate{host!=\"Wan\", direction=\"rx\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"} * 1000",
           "instant": false,
           "legendFormat": "{{host}} [{{mesh_node}} · {{interface}}]",
           "range": true,
@@ -1339,7 +1339,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(huawei_network_traffic_rate{host!=\"Wan\", direction=\"tx\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"} * 1000) and on(host, mesh_node, interface) (huawei_network_traffic_rate{direction=\"tx\"} @ end())",
+          "expr": "huawei_network_traffic_rate{host!=\"Wan\", direction=\"tx\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"} * 1000",
           "instant": false,
           "legendFormat": "{{host}} [{{mesh_node}} · {{interface}}]",
           "range": true,
@@ -1648,6 +1648,294 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "footer": {
+              "reducers": []
+            },
+            "inspect": false
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 51
+      },
+      "id": 25,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Total"
+          }
+        ]
+      },
+      "pluginVersion": "13.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(sum by (host) (max by (host, direction, link_type) (label_replace(increase(huawei_network_traffic_sum{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\", direction=\"rx\"}[$__range]), \"link_type\", \"wifi\", \"interface\", \"(?i).*(ghz|wi-?fi|wlan).*\"))) * 1024)",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Download por Dispositivo (Todas as Redes)",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "Total",
+              "host": "Host"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "footer": {
+              "reducers": []
+            },
+            "inspect": false
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 51
+      },
+      "id": 26,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Total"
+          }
+        ]
+      },
+      "pluginVersion": "13.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(sum by (host) (max by (host, direction, link_type) (label_replace(increase(huawei_network_traffic_sum{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\", direction=\"tx\"}[$__range]), \"link_type\", \"wifi\", \"interface\", \"(?i).*(ghz|wi-?fi|wlan).*\"))) * 1024)",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Upload por Dispositivo (Todas as Redes)",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "Total",
+              "host": "Host"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "footer": {
+              "reducers": []
+            },
+            "inspect": false
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 51
+      },
+      "id": 27,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Total"
+          }
+        ]
+      },
+      "pluginVersion": "13.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sort_desc(sum by (host) (max by (host, direction, link_type) (label_replace(increase(huawei_network_traffic_sum{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\"}[$__range]), \"link_type\", \"wifi\", \"interface\", \"(?i).*(ghz|wi-?fi|wlan).*\"))) * 1024)",
+          "format": "table",
+          "instant": true,
+          "legendFormat": "",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Tráfego Total por Dispositivo (Todas as Redes)",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "Total",
+              "host": "Host"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
       "description": "Média do RSSI (dBm) dos clientes Wi-Fi ativos em cada nó Mesh (o firmware AX3 Pro não contabiliza tráfego dos clientes no satélite, apenas sinal/link).",
       "fieldConfig": {
         "defaults": {
@@ -1721,7 +2009,7 @@
         "h": 9,
         "w": 12,
         "x": 0,
-        "y": 51
+        "y": 59
       },
       "id": 20,
       "options": {
@@ -1826,7 +2114,7 @@
         "h": 9,
         "w": 12,
         "x": 12,
-        "y": 51
+        "y": 59
       },
       "id": 21,
       "options": {
@@ -1907,7 +2195,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 60
+        "y": 68
       },
       "id": 22,
       "options": {
@@ -2016,7 +2304,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 60
+        "y": 68
       },
       "id": 23,
       "options": {
@@ -2048,7 +2336,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "huawei_device_link_rate_mbps{mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"} and on(host, mesh_node, interface) (huawei_device_link_rate_mbps @ end())",
+          "expr": "huawei_device_link_rate_mbps{mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"}",
           "instant": false,
           "legendFormat": "{{host}} [{{mesh_node}} · {{interface}}]",
           "range": true,
@@ -2175,7 +2463,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 68
+        "y": 76
       },
       "id": 24,
       "options": {
@@ -2195,7 +2483,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "max by (host, mesh_node, interface) (huawei_device_rssi_dbm{host!~\"HUAWEI-.*\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"})",
+          "expr": "max by (host, mesh_node, interface) (last_over_time(huawei_device_rssi_dbm{host!~\"HUAWEI-.*\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"}[$__range])) and on(host, mesh_node, interface) (topk by (host) (1, max by (host, mesh_node, interface) (timestamp(last_over_time(huawei_device_rssi_dbm{host!~\"HUAWEI-.*\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"}[$__range])))))",
           "format": "table",
           "instant": true,
           "legendFormat": "",
@@ -2208,7 +2496,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "max by (host, mesh_node, interface) (huawei_device_link_rate_mbps{host!~\"HUAWEI-.*\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"})",
+          "expr": "max by (host, mesh_node, interface) (last_over_time(huawei_device_link_rate_mbps{host!~\"HUAWEI-.*\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"}[$__range])) and on(host, mesh_node, interface) (topk by (host) (1, max by (host, mesh_node, interface) (timestamp(last_over_time(huawei_device_rssi_dbm{host!~\"HUAWEI-.*\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"}[$__range])))))",
           "format": "table",
           "instant": true,
           "legendFormat": "",
@@ -2221,7 +2509,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "(count by (host) (count_over_time(huawei_device_rssi_dbm{host!~\"HUAWEI-.*\", host=~\"$host\"}[$__range])) - 1) + on(host) group_right() (0 * max by (host, mesh_node, interface) (huawei_device_rssi_dbm{host!~\"HUAWEI-.*\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"}))",
+          "expr": "(count by (host) (count_over_time(huawei_device_rssi_dbm{host!~\"HUAWEI-.*\", host=~\"$host\"}[$__range])) - 1) + on(host) group_right() (0 * (max by (host, mesh_node, interface) (last_over_time(huawei_device_rssi_dbm{host!~\"HUAWEI-.*\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"}[$__range])) and on(host, mesh_node, interface) (topk by (host) (1, max by (host, mesh_node, interface) (timestamp(last_over_time(huawei_device_rssi_dbm{host!~\"HUAWEI-.*\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"}[$__range])))))))",
           "format": "table",
           "instant": true,
           "legendFormat": "",

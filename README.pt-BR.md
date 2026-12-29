@@ -175,8 +175,8 @@ Dashboards prontos para importação com seletor dinâmico de datasource estão 
 
 | Datasource | Português (Brasil) | English | Destaques |
 | :--- | :--- | :--- | :--- |
-| **Prometheus** | [`dashboard_huawei_prometheus_pt-BR.json`](grafana/dashboard_huawei_prometheus_pt-BR.json) | [`dashboard_huawei_prometheus_en.json`](grafana/dashboard_huawei_prometheus_en.json) | 24 painéis: status WAN/roteador, saúde e clientes por nó Mesh, throughput, RSSI e Link Rate PHY, rankings Top 10, tráfego por banda e tabela de roaming Mesh. |
-| **ClickHouse** *(opcional)* | [`dashboard_huawei_clickhouse_pt-BR.json`](grafana/dashboard_huawei_clickhouse_pt-BR.json) | [`dashboard_huawei_clickhouse_en.json`](grafana/dashboard_huawei_clickhouse_en.json) | 17 painéis: histórico de throughput, inventário Mesh ativo, histórico de RSSI, rankings Top 10, tráfego por banda e contagem exata de transições de roaming Mesh. |
+| **Prometheus** | [`dashboard_huawei_prometheus_pt-BR.json`](grafana/dashboard_huawei_prometheus_pt-BR.json) | [`dashboard_huawei_prometheus_en.json`](grafana/dashboard_huawei_prometheus_en.json) | 27 painéis: status WAN/roteador, saúde e clientes por nó Mesh, throughput, RSSI e Link Rate PHY, rankings Top 10, rankings completos agregados por dispositivo (todas as redes/nós Mesh), tráfego por banda e tabela de roaming Mesh. |
+| **ClickHouse** *(opcional)* | [`dashboard_huawei_clickhouse_pt-BR.json`](grafana/dashboard_huawei_clickhouse_pt-BR.json) | [`dashboard_huawei_clickhouse_en.json`](grafana/dashboard_huawei_clickhouse_en.json) | 20 painéis: histórico de throughput, inventário Mesh ativo, histórico de RSSI, rankings Top 10, rankings completos agregados por dispositivo (todas as redes/nós Mesh), tráfego por banda e contagem exata de transições de roaming Mesh. |
 
 Importe em **Grafana -> Dashboards -> New -> Import**, envie o arquivo JSON desejado e selecione seu datasource Prometheus (ou ClickHouse) no topo.
 

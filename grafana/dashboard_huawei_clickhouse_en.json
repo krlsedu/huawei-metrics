@@ -658,7 +658,7 @@
           "format": 0,
           "pluginVersion": "4.14.0",
           "queryType": "timeseries",
-          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  concat(host, ' [', JSONExtractString(data, 'mesh_node'), ' · ', JSONExtractString(data, 'interface'), ']') AS metric,\n                  avg(JSONExtract(data, 'rssi', 'Nullable(Int32)')) AS value\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND JSONExtract(data, 'rssi', 'Nullable(Int32)') IS NOT NULL\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                AND (host, JSONExtractString(data, 'mesh_node'), JSONExtractString(data, 'interface')) IN (SELECT host, JSONExtractString(data, 'mesh_node'), JSONExtractString(data, 'interface') FROM network_metrics WHERE timestamp >= (SELECT max(timestamp) - INTERVAL 30 SECOND FROM network_metrics))\n                GROUP BY time, metric\n                ORDER BY time",
+          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  concat(host, ' [', JSONExtractString(data, 'mesh_node'), ' · ', JSONExtractString(data, 'interface'), ']') AS metric,\n                  avg(JSONExtract(data, 'rssi', 'Nullable(Int32)')) AS value\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND JSONExtract(data, 'rssi', 'Nullable(Int32)') IS NOT NULL\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                GROUP BY time, metric\n                ORDER BY time",
           "refId": "A"
         }
       ],
@@ -870,7 +870,7 @@
           "format": 0,
           "pluginVersion": "4.14.0",
           "queryType": "timeseries",
-          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  if(empty(JSONExtractString(data, 'interface')), host, concat(host, ' [', JSONExtractString(data, 'interface'), ']')) AS metric,\n                  avg(JSONExtractFloat(data, 'rx_rate_kbps')) * 1000 AS download\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                AND (host, JSONExtractString(data, 'mesh_node'), JSONExtractString(data, 'interface')) IN (SELECT host, JSONExtractString(data, 'mesh_node'), JSONExtractString(data, 'interface') FROM network_metrics WHERE timestamp >= (SELECT max(timestamp) - INTERVAL 30 SECOND FROM network_metrics))\n                GROUP BY time, metric\n                ORDER BY time",
+          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  if(empty(JSONExtractString(data, 'interface')), host, concat(host, ' [', JSONExtractString(data, 'interface'), ']')) AS metric,\n                  avg(JSONExtractFloat(data, 'rx_rate_kbps')) * 1000 AS download\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                GROUP BY time, metric\n                ORDER BY time",
           "refId": "A"
         }
       ],
@@ -975,7 +975,7 @@
           "format": 0,
           "pluginVersion": "4.14.0",
           "queryType": "timeseries",
-          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  if(empty(JSONExtractString(data, 'interface')), host, concat(host, ' [', JSONExtractString(data, 'interface'), ']')) AS metric,\n                  avg(JSONExtractFloat(data, 'tx_rate_kbps')) * 1000 AS upload\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                AND (host, JSONExtractString(data, 'mesh_node'), JSONExtractString(data, 'interface')) IN (SELECT host, JSONExtractString(data, 'mesh_node'), JSONExtractString(data, 'interface') FROM network_metrics WHERE timestamp >= (SELECT max(timestamp) - INTERVAL 30 SECOND FROM network_metrics))\n                GROUP BY time, metric\n                ORDER BY time",
+          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  if(empty(JSONExtractString(data, 'interface')), host, concat(host, ' [', JSONExtractString(data, 'interface'), ']')) AS metric,\n                  avg(JSONExtractFloat(data, 'tx_rate_kbps')) * 1000 AS upload\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                GROUP BY time, metric\n                ORDER BY time",
           "refId": "A"
         }
       ],
@@ -1161,6 +1161,198 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "${datasource}"
       },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 45
+      },
+      "id": 18,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Total"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n  host AS Host,\n  sum(JSONExtractFloat(data, 'rx_interval_traffic_kb')) * 1024 AS Total\nFROM network_metrics\nWHERE $__timeFilter(timestamp)\n  AND host != 'Wan'\n  AND host NOT LIKE 'Desconhecido%'\n  AND host NOT LIKE 'Unknown_%'\nGROUP BY host\nORDER BY Total DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Download by Device (All Networks)",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 45
+      },
+      "id": 19,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Total"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n  host AS Host,\n  sum(JSONExtractFloat(data, 'tx_interval_traffic_kb')) * 1024 AS Total\nFROM network_metrics\nWHERE $__timeFilter(timestamp)\n  AND host != 'Wan'\n  AND host NOT LIKE 'Desconhecido%'\n  AND host NOT LIKE 'Unknown_%'\nGROUP BY host\nORDER BY Total DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Upload by Device (All Networks)",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 45
+      },
+      "id": 20,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Total"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n  host AS Host,\n  sum(JSONExtractFloat(data, 'rx_interval_traffic_kb') + JSONExtractFloat(data, 'tx_interval_traffic_kb')) * 1024 AS Total\nFROM network_metrics\nWHERE $__timeFilter(timestamp)\n  AND host != 'Wan'\n  AND host NOT LIKE 'Desconhecido%'\n  AND host NOT LIKE 'Unknown_%'\nGROUP BY host\nORDER BY Total DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Total Traffic by Device (All Networks)",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
       "description": "Average RSSI (dBm) of active Wi-Fi clients per Mesh node (AX3 Pro firmware does not report traffic counters for satellite clients, only signal/link metrics).",
       "fieldConfig": {
         "defaults": {
@@ -1235,7 +1427,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 45
+        "y": 53
       },
       "id": 15,
       "options": {
@@ -1340,7 +1532,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 45
+        "y": 53
       },
       "id": 16,
       "options": {
@@ -1486,7 +1678,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 53
+        "y": 61
       },
       "id": 17,
       "options": {
