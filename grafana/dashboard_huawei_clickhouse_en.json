@@ -1,0 +1,1617 @@
+{
+  "editable": true,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 0
+      },
+      "id": 10,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT uniqExact(concat(host, '|', JSONExtractString(data, 'mac'))) AS value\n                FROM network_metrics\n                WHERE timestamp >= (SELECT max(timestamp) - INTERVAL 30 SECOND FROM network_metrics)\n                  AND host != 'Wan'\n                  AND NOT JSONExtractBool(data, 'is_hilink')\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))",
+          "refId": "A"
+        }
+      ],
+      "title": "Active Devices",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "semi-dark-blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 0
+      },
+      "id": 11,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT uniqExact(JSONExtractString(data, 'mesh_node')) AS value\n                FROM network_metrics\n                WHERE timestamp >= (SELECT max(timestamp) - INTERVAL 30 SECOND FROM network_metrics)\n                  AND NOT empty(JSONExtractString(data, 'mesh_node'))",
+          "refId": "A"
+        }
+      ],
+      "title": "Active Mesh Nodes",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "dark-blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 8,
+        "y": 0
+      },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT sum(JSONExtractFloat(data, 'rx_interval_traffic_kb')) * 1024 AS value\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))",
+          "refId": "A"
+        }
+      ],
+      "title": "WAN Download",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "dark-green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 13,
+        "y": 0
+      },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT sum(JSONExtractFloat(data, 'tx_interval_traffic_kb')) * 1024 AS value\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))",
+          "refId": "A"
+        }
+      ],
+      "title": "WAN Upload",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT sum(JSONExtractFloat(data, 'tx_interval_traffic_kb') + JSONExtractFloat(data, 'rx_interval_traffic_kb')) * 1024 AS value\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))",
+          "refId": "A"
+        }
+      ],
+      "title": "WAN Total",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 0,
+        "y": 4
+      },
+      "id": 1,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n                  toStartOfInterval(ts, INTERVAL $__interval_s second) AS time,\n                  'Upload' AS metric,\n                  avg(total_bps) AS value\n                FROM (\n                  SELECT\n                    timestamp AS ts,\n                    sum(JSONExtractFloat(data, 'tx_rate_kbps')) * 1000 AS total_bps\n                  FROM network_metrics\n                  WHERE $__timeFilter(timestamp)\n                    AND host != 'Wan'\n                    AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                    AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                  GROUP BY timestamp\n                )\n                GROUP BY time, metric\n                ORDER BY time",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n                  toStartOfInterval(ts, INTERVAL $__interval_s second) AS time,\n                  'Download' AS metric,\n                  avg(total_bps) AS value\n                FROM (\n                  SELECT\n                    timestamp AS ts,\n                    sum(JSONExtractFloat(data, 'rx_rate_kbps')) * 1000 AS total_bps\n                  FROM network_metrics\n                  WHERE $__timeFilter(timestamp)\n                    AND host != 'Wan'\n                    AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                    AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                  GROUP BY timestamp\n                )\n                GROUP BY time, metric\n                ORDER BY time",
+          "refId": "B"
+        }
+      ],
+      "title": "Total Network Throughput (Download / Upload)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 4
+      },
+      "id": 12,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  JSONExtractString(data, 'mesh_node') AS metric,\n                  uniqExact(concat(host, '|', JSONExtractString(data, 'mac'))) AS value\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND NOT empty(JSONExtractString(data, 'mesh_node'))\n                  AND NOT JSONExtractBool(data, 'is_hilink')\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                GROUP BY time, metric\n                ORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Active Clients per Mesh Node",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 1,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "max": -25,
+          "min": -95,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": -78
+              },
+              {
+                "color": "yellow",
+                "value": -70
+              },
+              {
+                "color": "green",
+                "value": -60
+              }
+            ]
+          },
+          "unit": "dBm"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 12
+      },
+      "id": 13,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "sortBy": "Last *",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  concat(host, ' [', JSONExtractString(data, 'mesh_node'), ' · ', JSONExtractString(data, 'interface'), ']') AS metric,\n                  avg(JSONExtract(data, 'rssi', 'Nullable(Int32)')) AS value\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND JSONExtract(data, 'rssi', 'Nullable(Int32)') IS NOT NULL\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                AND (host, JSONExtractString(data, 'mesh_node'), JSONExtractString(data, 'interface')) IN (SELECT host, JSONExtractString(data, 'mesh_node'), JSONExtractString(data, 'interface') FROM network_metrics WHERE timestamp >= (SELECT max(timestamp) - INTERVAL 30 SECOND FROM network_metrics))\n                GROUP BY time, metric\n                ORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Wi-Fi Signal (RSSI dBm) — Wireless Clients",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RSSI (dBm)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dBm"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": -78
+                    },
+                    {
+                      "color": "yellow",
+                      "value": -70
+                    },
+                    {
+                      "color": "green",
+                      "value": -60
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Signal (%)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
+      "id": 14,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": false,
+            "displayName": "RSSI (dBm)"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n                  host AS Device,\n                  argMax(JSONExtractString(data, 'mesh_node'), timestamp) AS \"Mesh Node\",\n                  argMax(JSONExtractString(data, 'interface'), timestamp) AS Interface,\n                  argMax(JSONExtractString(data, 'ip'), timestamp) AS IP,\n                  argMax(JSONExtract(data, 'rssi', 'Nullable(Int32)'), timestamp) AS \"RSSI (dBm)\",\n                  argMax(JSONExtract(data, 'signal_quality', 'Nullable(Int32)'), timestamp) AS \"Signal (%)\",\n                  argMax(JSONExtractInt(data, 'link_rate_mbps'), timestamp) AS \"Link (Mbps)\",\n                  argMax(JSONExtractString(data, 'phy_mode'), timestamp) AS \"Wi-Fi\"\n                FROM network_metrics\n                WHERE timestamp >= (SELECT max(timestamp) - INTERVAL 30 SECOND FROM network_metrics)\n                  AND host != 'Wan'\n                  AND NOT empty(JSONExtractString(data, 'mesh_node'))\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                GROUP BY host, JSONExtractString(data, 'mac')\n                ORDER BY \"Mesh Node\" ASC, \"RSSI (dBm)\" ASC NULLS LAST, Device ASC",
+          "refId": "A"
+        }
+      ],
+      "title": "Mesh Topology & Active Inventory (Latest Reading)",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 1,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 21
+      },
+      "id": 9,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  if(empty(JSONExtractString(data, 'interface')), host, concat(host, ' [', JSONExtractString(data, 'interface'), ']')) AS metric,\n                  avg(JSONExtractFloat(data, 'rx_rate_kbps')) * 1000 AS download\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                AND (host, JSONExtractString(data, 'mesh_node'), JSONExtractString(data, 'interface')) IN (SELECT host, JSONExtractString(data, 'mesh_node'), JSONExtractString(data, 'interface') FROM network_metrics WHERE timestamp >= (SELECT max(timestamp) - INTERVAL 30 SECOND FROM network_metrics))\n                GROUP BY time, metric\n                ORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Throughput per Device — Download (LAN)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 1,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 29
+      },
+      "id": 5,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  if(empty(JSONExtractString(data, 'interface')), host, concat(host, ' [', JSONExtractString(data, 'interface'), ']')) AS metric,\n                  avg(JSONExtractFloat(data, 'tx_rate_kbps')) * 1000 AS upload\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                AND (host, JSONExtractString(data, 'mesh_node'), JSONExtractString(data, 'interface')) IN (SELECT host, JSONExtractString(data, 'mesh_node'), JSONExtractString(data, 'interface') FROM network_metrics WHERE timestamp >= (SELECT max(timestamp) - INTERVAL 30 SECOND FROM network_metrics))\n                GROUP BY time, metric\n                ORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Throughput per Device — Upload (LAN)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 37
+      },
+      "id": 6,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n                  host AS Host,\n                  argMax(JSONExtractString(data, 'mesh_node'), timestamp) AS \"Mesh Node\",\n                  argMax(JSONExtractString(data, 'interface'), timestamp) AS Interface,\n                  sum(JSONExtractFloat(data, 'rx_interval_traffic_kb')) * 1024 AS Total\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                GROUP BY host\n                ORDER BY Total DESC\n                LIMIT 10",
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 Download Ranking",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 37
+      },
+      "id": 7,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n                  host AS Host,\n                  argMax(JSONExtractString(data, 'mesh_node'), timestamp) AS \"Mesh Node\",\n                  argMax(JSONExtractString(data, 'interface'), timestamp) AS Interface,\n                  sum(JSONExtractFloat(data, 'tx_interval_traffic_kb')) * 1024 AS Total\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                GROUP BY host\n                ORDER BY Total DESC\n                LIMIT 10",
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 Upload Ranking",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 37
+      },
+      "id": 8,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n                  host AS Host,\n                  argMax(JSONExtractString(data, 'mesh_node'), timestamp) AS \"Mesh Node\",\n                  argMax(JSONExtractString(data, 'interface'), timestamp) AS Interface,\n                  sum(JSONExtractFloat(data, 'rx_interval_traffic_kb') + JSONExtractFloat(data, 'tx_interval_traffic_kb')) * 1024 AS Total\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                GROUP BY host\n                ORDER BY Total DESC\n                LIMIT 10",
+          "refId": "A"
+        }
+      ],
+      "title": "Top 10 Total Traffic (Up + Down)",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "description": "Average RSSI (dBm) of active Wi-Fi clients per Mesh node (AX3 Pro firmware does not report traffic counters for satellite clients, only signal/link metrics).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "max": -25,
+          "min": -95,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": -78
+              },
+              {
+                "color": "yellow",
+                "value": -70
+              },
+              {
+                "color": "green",
+                "value": -60
+              }
+            ]
+          },
+          "unit": "dBm"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 45
+      },
+      "id": 15,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n  JSONExtractString(data, 'mesh_node') AS metric,\n  avg(JSONExtract(data, 'rssi', 'Nullable(Int32)')) AS value\nFROM network_metrics\nWHERE $__timeFilter(timestamp)\n  AND host != 'Wan'\n  AND NOT JSONExtractBool(data, 'is_hilink')\n  AND NOT empty(JSONExtractString(data, 'mesh_node'))\n  AND JSONExtract(data, 'rssi', 'Nullable(Int32)') IS NOT NULL\n  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\nGROUP BY time, metric\nORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Average Wi-Fi Signal per Mesh Node (RSSI dBm)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 45
+      },
+      "id": 16,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n  toStartOfInterval(ts, INTERVAL $__interval_s second) AS time,\n  metric,\n  avg(total_bps) AS value\nFROM (\n  SELECT\n    timestamp AS ts,\n    JSONExtractString(data, 'interface') AS metric,\n    sum(JSONExtractFloat(data, 'rx_rate_kbps') + JSONExtractFloat(data, 'tx_rate_kbps')) * 1000 AS total_bps\n  FROM network_metrics\n  WHERE $__timeFilter(timestamp)\n    AND host != 'Wan'\n    AND NOT empty(JSONExtractString(data, 'interface'))\n    AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n    AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n  GROUP BY timestamp, metric\n)\nGROUP BY time, metric\nORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Aggregated Traffic by Band / Interface",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "description": "Exact count of Mesh node switches (transitions between primary router and satellites) within the selected time range.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Switches in Range"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    },
+                    {
+                      "color": "red",
+                      "value": 3
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "color-background"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Current RSSI"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dBm"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": -78
+                    },
+                    {
+                      "color": "yellow",
+                      "value": -70
+                    },
+                    {
+                      "color": "green",
+                      "value": -60
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "color-background"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 53
+      },
+      "id": 17,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Trocas no Período"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n  host AS Device,\n  argMax(mn, timestamp) AS \"Current Mesh Node\",\n  argMax(iface, timestamp) AS Band,\n  countIf(prev_mn != '' AND mn != prev_mn) AS \"Switches in Range\",\n  uniqExact(mn) AS \"Nodes Used\",\n  argMax(rssi_val, timestamp) AS \"Current RSSI\"\nFROM (\n  SELECT\n    host,\n    timestamp,\n    JSONExtractString(data, 'mesh_node') AS mn,\n    JSONExtractString(data, 'interface') AS iface,\n    JSONExtract(data, 'rssi', 'Nullable(Int32)') AS rssi_val,\n    lagInFrame(JSONExtractString(data, 'mesh_node'), 1, '') OVER (\n      PARTITION BY host, JSONExtractString(data, 'mac')\n      ORDER BY timestamp\n    ) AS prev_mn\n  FROM network_metrics\n  WHERE $__timeFilter(timestamp)\n    AND host != 'Wan'\n    AND NOT JSONExtractBool(data, 'is_hilink')\n    AND NOT empty(JSONExtractString(data, 'mesh_node'))\n)\nGROUP BY host\nORDER BY \"Switches in Range\" DESC, Device ASC",
+          "refId": "A"
+        }
+      ],
+      "title": "Roaming — Mesh Node Switches in Range (All Devices)",
+      "type": "table"
+    }
+  ],
+  "refresh": "15s",
+  "schemaVersion": 41,
+  "tags": [
+    "huawei",
+    "mesh",
+    "network",
+    "clickhouse"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {},
+        "hide": 0,
+        "includeAll": false,
+        "label": "ClickHouse",
+        "multi": false,
+        "name": "datasource",
+        "options": [],
+        "query": "grafana-clickhouse-datasource",
+        "refresh": 1,
+        "regex": "",
+        "type": "datasource"
+      },
+      {
+        "allValue": "",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "${datasource}"
+        },
+        "includeAll": true,
+        "label": "Mesh Node",
+        "multi": true,
+        "name": "mesh_node",
+        "query": "SELECT DISTINCT JSONExtractString(data, 'mesh_node') AS mesh_node FROM network_metrics WHERE timestamp > now() - INTERVAL 24 HOUR AND NOT empty(JSONExtractString(data, 'mesh_node')) ORDER BY mesh_node",
+        "refresh": 2,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": "",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-clickhouse-datasource",
+          "uid": "${datasource}"
+        },
+        "includeAll": true,
+        "label": "Interface",
+        "multi": true,
+        "name": "interface",
+        "query": "SELECT DISTINCT JSONExtractString(data, 'interface') AS iface FROM network_metrics WHERE timestamp > now() - INTERVAL 24 HOUR AND NOT empty(JSONExtractString(data, 'interface')) AND JSONExtractString(data, 'interface') != 'WAN' ORDER BY iface",
+        "refresh": 2,
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "5s",
+      "10s",
+      "15s",
+      "30s",
+      "1m",
+      "5m",
+      "15m",
+      "30m",
+      "1h",
+      "2h",
+      "1d"
+    ]
+  },
+  "timezone": "browser",
+  "title": "Huawei Mesh+ Network Monitoring (ClickHouse)",
+  "uid": "huawei-metrics-clickhouse-en",
+  "version": 1,
+  "description": "Historical network observability for Huawei AX3 Pro / HarmonyOS Mesh+ routers via ClickHouse (huawei-metrics)."
+}

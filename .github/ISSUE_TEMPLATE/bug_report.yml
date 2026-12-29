@@ -1,0 +1,41 @@
+name: Bug Report
+description: Report a bug or router compatibility issue in huawei-metrics
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report a bug! Please avoid posting real passwords, MAC addresses, or private/external IPs.
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: A clear and concise description of what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: How can we reproduce the issue (router model, Mesh topology, endpoint, or metric calculation)?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Router model & firmware version, Mesh satellites (if any), image tag / Python version, and ClickHouse enabled (yes/no).
+      placeholder: "e.g. Huawei AX3 Pro (HarmonyOS 3.0.3) + AX3S, krlsedu/huawei-metrics:latest, ClickHouse=no"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs or API payload
+      description: Paste any relevant sanitized logs or `/health` output here.
+      render: text

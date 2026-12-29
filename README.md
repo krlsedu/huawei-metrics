@@ -1,88 +1,208 @@
-# Huawei AX3 Pro / HarmonyOS Mesh+ Prometheus Exporter
+**English** | [Português (Brasil)](README.pt-BR.md)
 
-[![Python 3.15](https://img.shields.io/badge/python-3.15-blue.svg)](https://www.python.org/downloads/)
+# Huawei Metrics — Prometheus Exporter (AX3 Pro & HarmonyOS Mesh+)
 
-## Description
+[![CI](https://github.com/krlsedu/huawei-metrics/actions/workflows/ci.yml/badge.svg)](https://github.com/krlsedu/huawei-metrics/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.11%2B%20%7C%203.15-blue.svg)](https://www.python.org/)
+[![Docker Hub](https://img.shields.io/badge/Docker%20Hub-krlsedu%2Fhuawei--metrics-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/krlsedu/huawei-metrics)
 
-Lightweight, pure-HTTP Prometheus exporter for Huawei routers (AX3 Pro / HarmonyOS Mesh+ with satellite nodes such as AX3S).
-It authenticates directly via Huawei's native **SCRAM-SHA256** HTTP API (zero Selenium/PhantomJS overhead), collects LAN, WAN, Wi-Fi RSSI, and HarmonyOS Mesh+ topology metrics in a single thread-safe background loop, and optionally persists active-client metrics to ClickHouse.
+Lightweight, pure-HTTP Prometheus exporter for Huawei routers (**AX3 Pro** and **HarmonyOS Mesh+** networks with satellite nodes such as **AX3S**). It authenticates natively via Huawei's **SCRAM-SHA256** HTTP API (zero Selenium/PhantomJS/browser overhead), collects LAN/WAN throughput, Wi-Fi RSSI, signal quality, PHY link rate, and Mesh topology in a single thread-safe background loop, exposes `/prometheus-metrics` (and `/metrics`) via Waitress WSGI, and optionally persists historical snapshots to **ClickHouse**.
 
-## Features
+---
 
-- **Pure HTTP SCRAM-SHA256 Auth**: No browser, Selenium, or PhantomJS; automatic session/CSRF renewal with exponential backoff.
-- **Native HarmonyOS Mesh+ Support**: Maps clients to primary and satellite nodes via `/api/device/topology`, tracks satellite online status and client counts per node, and exposes `/mesh-topology`.
-- **Active-Client Focus**: Traffic and RSSI metrics are exported and stored only for active (`Active: true`) devices + WAN, while online/offline totals are tracked in dedicated gauges.
-- **Counter-Reset Safe & Thread-Safe**: Producer-consumer in-memory snapshot with `max(0, delta)` protection against router reboots/reconnects.
-- **Optional ClickHouse Persistence**: Activated only when `CH_HOST` is defined, preserving the `(timestamp, host, data)` schema with configurable TTL (default: `90` days).
-- **Production WSGI & Slim Docker Image**: Runs on Waitress over `python:3.15-slim`.
+## Architecture
+
+```mermaid
+flowchart LR
+    R["Huawei Primary Router<br/>(AX3 Pro / HarmonyOS Mesh+)<br/>+ Mesh Satellites (e.g. AX3S)"] --> HC["HuaweiClient<br/>Pure HTTP SCRAM-SHA256<br/>Auto CSRF/Session Renewal"]
+    HC --> SW["ScrapeWorker<br/>Single Background Thread<br/>Exponential Backoff"]
+    SW --> MC["MetricsCollector<br/>Active Filter, Mesh Topology<br/>Counter-Reset & 30s Flush Smoothing"]
+    MC --> MS["MetricsState<br/>Thread-Safe In-Memory Snapshot<br/>Stale Guard (HTTP 503)"]
+    MC -.->|"Optional (if CH_HOST set)"| CH["ClickHouseDb<br/>network_metrics + TTL"]
+    MS --> API["Waitress WSGI HTTP API<br/>/prometheus-metrics, /metrics<br/>/json-metrics, /mesh-topology<br/>/deviceinfo, /health"]
+    API --> PROM["Prometheus"]
+    PROM --> GRAF["Grafana Dashboards<br/>(EN & PT-BR)"]
+    CH -.-> GRAF
+```
+
+---
+
+## Key Features
+
+- **Pure HTTP SCRAM-SHA256 Authentication (Zero Browser):** Authenticates directly against `/api/system/user_login_nonce` and `/api/system/user_login_proof` with `requests.Session` (Huawei inverted HMAC order with RFC 5802 fallback), automatic session/CSRF renewal on `401`/`403`/`404` or HTML redirects, and immediate lockout protection when `wait_time` is returned.
+- **Native HarmonyOS Mesh+ Topology & Roaming Visibility:** Correlates `/api/device/topology` with `/api/system/HostInfo` to map every active client to its current Mesh node (`mesh_node`), tracks satellite online status and client counts, and exposes the full hierarchy at `GET /mesh-topology`.
+- **Wi-Fi Signal & PHY Link Rate Metrics:** Exports `huawei_device_rssi_dbm` (with automatic `rssi - 100` fallback for Mesh satellites reporting `staRssi: 0`), `huawei_device_signal_quality` (`0–100`), and `huawei_device_link_rate_mbps`.
+- **30s Router Flush Smoothing & Counter-Reset Safety:** Smooths the ~30s batch flush cycle of Huawei AX3 Pro LAN counters by anchoring timestamps to the last counter change and holding the last valid rate up to `RATE_IDLE_TIMEOUT_SECONDS` (default `65s`) without double-counting interval bytes, while `max(0, delta)` prevents negative spikes on router reboots or client reconnects.
+- **Thread-Safe Producer-Consumer & Freshness Guard:** Only the background `ScrapeWorker` queries the router. HTTP routes serve cached snapshots instantaneously and return `503` (with `huawei_exporter_scrape_success 0`) if the snapshot becomes stale (`> HEALTH_MAX_AGE_SECONDS`).
+- **Active-Client Focus:** Traffic and RSSI series are emitted only for active (`Active: true`) clients + `Wan`, keeping Prometheus cardinality lean while still reporting totals via `huawei_devices_online_total` and `huawei_devices_offline_total`.
+- **Optional ClickHouse Persistence:** 100% optional and enabled only when `CH_HOST` is set, preserving the `(timestamp, host, data)` table schema with configurable retention TTL (`CH_TTL_DAYS=90`).
+- **Production-Ready Slim Image:** Waitress WSGI over `python:3.15-slim` with strict whitelist `.dockerignore`.
+
+---
+
+## Tested Models & Compatibility
+
+| Role | Tested Model / Firmware | Notes |
+| :--- | :--- | :--- |
+| **Primary Router** | Huawei WiFi AX3 Pro (HarmonyOS 3.0.3 / HiLink) | Full support: LAN/WAN traffic, Wi-Fi RSSI, link rate, deviceinfo, WAN status, Mesh topology. |
+| **Mesh Satellite** | Huawei WiFi AX3S / HarmonyOS Mesh+ satellites | Connected clients appear in topology with `mesh_node`, `interface`, `rssi_dbm`, `signal_quality`, and `link_rate_mbps`. *(See Mesh firmware note below.)* |
+
+> **Known Huawei AX3 Pro Firmware Note (Mesh Satellites):** HarmonyOS 3.0.3 on the AX3 Pro does not update `TxKBytes`/`RxKBytes` counters for clients connected to a satellite node — only RSSI, signal quality, link rate, IP, and Mesh topology/roaming are updated by the firmware for satellite clients.
+
+Other Huawei HarmonyOS / HiLink routers exposing `/api/system/user_login_nonce`, `/api/system/user_login_proof`, `/api/system/HostInfo`, and `/api/ntwk/wan?type=active` are expected to work as well. Optional endpoints (`/api/device/topology`, `/api/ntwk/wandetect`, `/api/system/deviceinfo`) degrade gracefully if unsupported.
+
+---
+
+## Quick Start (Docker Compose)
+
+Plug-and-play standalone setup using the public Docker Hub image (Prometheus-only mode, no ClickHouse required):
+
+```yaml
+services:
+  huawei_metrics:
+    image: krlsedu/huawei-metrics:latest
+    container_name: huawei_metrics
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      HUAWEI_HOST: 192.168.3.1
+      HUAWEI_USER: admin
+      HUAWEI_PASSWORD: changeme
+      TIME_SLEEP: 15
+      # Optional: uncomment CH_HOST to enable ClickHouse persistence
+      # CH_HOST: clickhouse
+      # CH_PORT: 8123
+      # CH_USER: admin
+      # CH_PASS: changeme
+      # CH_DB: default
+      # CH_TTL_DAYS: 90
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=5)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+```
+
+Start the exporter:
+
+```bash
+docker compose up -d
+```
+
+For local development, the repository's root [`docker-compose.yml`](docker-compose.yml) includes `build: .` alongside the public image tag (`docker compose up --build`).
+
+> See [`.env.example`](.env.example) for all available environment variables and [`SECURITY.md`](SECURITY.md) for deployment hardening recommendations.
+
+---
 
 ## Configuration
 
 | Variable | Required | Default | Description |
 | :--- | :---: | :--- | :--- |
-| `HUAWEI_HOST` | Yes | — | Router IP or hostname (e.g. `192.168.3.1`) |
-| `HUAWEI_USER` | No | `admin` | Router admin username |
-| `HUAWEI_PASSWORD` | Yes | — | Router admin password |
-| `HUAWEI_TIMEOUT` | No | `10` | HTTP timeout in seconds per router request |
-| `TIME_SLEEP` | No | `15` | Scrape interval in seconds |
-| `RATE_IDLE_TIMEOUT_SECONDS` | No | `65` | Hold last valid LAN rate during router flush gaps before dropping to `0` |
-| `HEALTH_MAX_AGE_SECONDS` | No | `max(TIME_SLEEP*3, 60)` | Max age of last valid scrape before `/health` returns `503` |
-| `PORT` | No | `5000` | HTTP listen port |
-| `WSGI_THREADS` | No | `8` | Waitress worker threads |
-| `LOG_LEVEL` | No | `INFO` | Logging verbosity |
-| `CH_HOST` | No | *(empty)* | ClickHouse host (leave unset to disable ClickHouse) |
-| `CH_PORT` | No | `8123` | ClickHouse HTTP port |
-| `CH_USER` | No | `admin` | ClickHouse username |
-| `CH_PASS` | No | *(empty)* | ClickHouse password |
-| `CH_DB` | No | `default` | ClickHouse database |
-| `CH_TTL_DAYS` | No | `90` | Retention TTL in days for `network_metrics` |
+| `HUAWEI_HOST` | Yes | — | Router IP or base URL (e.g. `192.168.3.1` or `http://192.168.3.1`). |
+| `HUAWEI_USER` | No | `admin` | Router admin username. |
+| `HUAWEI_PASSWORD` | Yes | — | Router admin password. |
+| `HUAWEI_TIMEOUT` | No | `10` | HTTP timeout in seconds per router request. |
+| `TIME_SLEEP` | No | `15` | Scrape interval in seconds. |
+| `RATE_IDLE_TIMEOUT_SECONDS` | No | `65` | Time in seconds to hold the last valid LAN rate between ~30s router counter flushes before dropping to `0`. |
+| `HEALTH_MAX_AGE_SECONDS` | No | `max(TIME_SLEEP*3, 60)` | Max snapshot age in seconds before `/health` and `/prometheus-metrics` return `503`. |
+| `PORT` | No | `5000` | HTTP listen port. |
+| `WSGI_THREADS` | No | `8` | Waitress WSGI worker thread count. |
+| `LOG_LEVEL` | No | `INFO` | Python logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`). |
+| `DEBUG` | No | `0` | Set `1` to run Flask's development server instead of Waitress. |
+| `CH_HOST` | No | *(empty)* | ClickHouse host. Leave empty to disable ClickHouse (Prometheus-only mode). |
+| `CH_PORT` | No | `8123` | ClickHouse HTTP port. |
+| `CH_USER` | No | `admin` | ClickHouse username. |
+| `CH_PASS` | No | *(empty)* | ClickHouse password. |
+| `CH_DB` | No | `default` | ClickHouse database name. |
+| `CH_TTL_DAYS` | No | `90` | Retention TTL in days for the `network_metrics` table (min `1`). |
 
-## API Endpoints
+---
 
-- `GET /prometheus-metrics` (alias: `GET /metrics`): Prometheus text exposition (`0.0.4`) served from the latest in-memory snapshot.
-- `GET /json-metrics`: Latest active-device and WAN metrics in JSON format.
-- `GET /mesh-topology`: HarmonyOS Mesh+ hierarchy (primary node, satellites, online status, and connected clients per node).
-- `GET /deviceinfo`: Sanitized router device information.
-- `GET /health`: JSON health check based on freshness of the last successful scrape (`200` when fresh, `503` when stale or uninitialized).
+## HTTP API Endpoints
+
+| Endpoint | Method | Description |
+| :--- | :---: | :--- |
+| `/prometheus-metrics` | `GET` | Prometheus text exposition (`0.0.4`) served from the latest fresh snapshot (`503` with `huawei_exporter_scrape_success 0` when stale/uninitialized). |
+| `/metrics` | `GET` | Standard Prometheus alias for `/prometheus-metrics`. |
+| `/json-metrics` | `GET` | Latest active-device and `Wan` metrics in JSON format. |
+| `/mesh-topology` | `GET` | HarmonyOS Mesh+ hierarchy: primary node, satellites, online status, backhaul interface/RSSI, and connected clients per node. |
+| `/deviceinfo` | `GET` | Sanitized router device metadata (`csrf_param` and `csrf_token` stripped). |
+| `/health` | `GET` | Freshness health check (`200` when fresh, `503` when stale or failing) including scrape age, consecutive errors, and ClickHouse status. |
+
+---
 
 ## Exported Prometheus Metrics
 
-- `huawei_network_traffic_rate{host, direction, unit="Kbps", mesh_node, interface}`
-- `huawei_network_traffic_count{host, direction, unit="KBytes", mesh_node, interface}`
-- `huawei_network_traffic_sum{host, direction, unit="KBytes", mesh_node, interface}`
-- `huawei_device_rssi_dbm{host, mac, mesh_node, interface}`
-- `huawei_device_signal_quality{host, mac, mesh_node, interface}`
-- `huawei_device_link_rate_mbps{host, mac, mesh_node, interface}`
-- `huawei_mesh_node_online{mesh_node, role, mac}`
-- `huawei_mesh_node_clients{mesh_node, role}`
-- `huawei_devices_online_total` / `huawei_devices_offline_total`
-- `huawei_router_uptime_seconds{model, firmware}`
-- `huawei_wan_status{access_type, connection_type}` / `huawei_wan_uptime_seconds`
-- `huawei_exporter_scrape_success`, `huawei_exporter_last_scrape_timestamp_seconds`, `huawei_exporter_scrape_duration_seconds`
+| Metric | Type | Labels | Description |
+| :--- | :---: | :--- | :--- |
+| `huawei_network_traffic_rate` | Gauge | `host`, `direction`, `unit="Kbps"`, `mesh_node`, `interface` | Active device and WAN throughput rate in Kbps (`tx` / `rx`). |
+| `huawei_network_traffic_count` | Gauge | `host`, `direction`, `unit="KBytes"`, `mesh_node`, `interface` | Traffic transferred during the last scrape delta in KBytes. |
+| `huawei_network_traffic_sum` | Counter | `host`, `direction`, `unit="KBytes"`, `mesh_node`, `interface` | Total accumulated traffic in KBytes. |
+| `huawei_device_rssi_dbm` | Gauge | `host`, `mac`, `mesh_node`, `interface` | Wi-Fi RSSI in dBm for active wireless clients. |
+| `huawei_device_signal_quality` | Gauge | `host`, `mac`, `mesh_node`, `interface` | Wi-Fi signal quality (`0–100`) for active wireless clients. |
+| `huawei_device_link_rate_mbps` | Gauge | `host`, `mac`, `mesh_node`, `interface` | Negotiated Wi-Fi PHY link rate in Mbps. |
+| `huawei_mesh_node_online` | Gauge | `mesh_node`, `role`, `mac` | Mesh node online status (`1=online`, `0=offline`). |
+| `huawei_mesh_node_clients` | Gauge | `mesh_node`, `role` | Active clients connected to each Mesh node. |
+| `huawei_devices_online_total` | Gauge | — | Total active (online) devices reported by the router. |
+| `huawei_devices_offline_total` | Gauge | — | Total inactive (offline) devices known by the router. |
+| `huawei_router_uptime_seconds` | Gauge | `model`, `firmware` | Router uptime in seconds. |
+| `huawei_wan_status` | Gauge | `access_type`, `connection_type` | WAN link connectivity status (`1=connected`, `0=disconnected`). |
+| `huawei_wan_uptime_seconds` | Gauge | — | WAN connection uptime in seconds. |
+| `huawei_exporter_scrape_success` | Gauge | — | Whether the last router scrape succeeded (`1=yes`, `0=no`). |
+| `huawei_exporter_last_scrape_timestamp_seconds` | Gauge | — | Unix timestamp of the last successful scrape. |
+| `huawei_exporter_scrape_duration_seconds` | Gauge | — | Duration of the last router scrape in seconds. |
 
-## Docker
-
-```bash
-docker build -t huawei-metrics .
-docker run -d \
-  -e HUAWEI_HOST=192.168.3.1 \
-  -e HUAWEI_USER=admin \
-  -e HUAWEI_PASSWORD=yourpassword \
-  -p 5000:5000 \
-  huawei-metrics
-```
-
-## Prometheus Configuration
+### Prometheus Scrape Configuration
 
 ```yaml
 scrape_configs:
-  - job_name: 'huawei-exporter'
-    static_configs:
-      - targets: ['huawei_metrics:5000']
-    metrics_path: '/prometheus-metrics'
+  - job_name: "huawei-metrics"
     scrape_interval: 15s
+    metrics_path: "/prometheus-metrics"
+    static_configs:
+      - targets: ["huawei_metrics:5000"]
 ```
 
-## License
+---
 
-MIT License - see the `LICENSE` file for details.
+## Grafana Dashboards (EN & PT-BR)
+
+Ready-to-import, datasource-templated dashboards are available under [`grafana/`](grafana/):
+
+| Datasource | English | Português (Brasil) | Highlights |
+| :--- | :--- | :--- | :--- |
+| **Prometheus** | [`dashboard_huawei_prometheus_en.json`](grafana/dashboard_huawei_prometheus_en.json) | [`dashboard_huawei_prometheus_pt-BR.json`](grafana/dashboard_huawei_prometheus_pt-BR.json) | 24 panels: WAN/router status, Mesh node health & active clients, throughput, RSSI & PHY link rate, Top 10 rankings, traffic by band, and Mesh roaming table. |
+| **ClickHouse** *(optional)* | [`dashboard_huawei_clickhouse_en.json`](grafana/dashboard_huawei_clickhouse_en.json) | [`dashboard_huawei_clickhouse_pt-BR.json`](grafana/dashboard_huawei_clickhouse_pt-BR.json) | 17 panels: historical throughput, active Mesh inventory table, RSSI history, Top 10 rankings, traffic by band, and exact Mesh roaming transitions. |
+
+Import via **Grafana -> Dashboards -> New -> Import**, upload the JSON file, and choose your Prometheus (or ClickHouse) datasource in the top variable selector.
+
+---
+
+## Offline Unit Tests
+
+```bash
+python -B -m unittest discover -s tests -v
+```
+
+---
+
+## Documentation (GitHub Wiki)
+
+Extended guides are available on the **[huawei-metrics Wiki](https://github.com/krlsedu/huawei-metrics/wiki)**:
+- [Architecture](https://github.com/krlsedu/huawei-metrics/wiki/Architecture) · [Installation & Configuration](https://github.com/krlsedu/huawei-metrics/wiki/Installation-and-Configuration)
+- [Prometheus Metrics & API](https://github.com/krlsedu/huawei-metrics/wiki/Prometheus-Metrics-and-API) · [Mesh Support & Router Quirks](https://github.com/krlsedu/huawei-metrics/wiki/Mesh-Support-and-Router-Quirks)
+- [ClickHouse & Grafana](https://github.com/krlsedu/huawei-metrics/wiki/ClickHouse-and-Grafana) · [Troubleshooting](https://github.com/krlsedu/huawei-metrics/wiki/Troubleshooting)
+
+---
+
+## Community & Governance
+
+- [GitHub Wiki](https://github.com/krlsedu/huawei-metrics/wiki)
+- [Contributing Guide](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Security Policy](SECURITY.md)
+- [MIT License](LICENSE)

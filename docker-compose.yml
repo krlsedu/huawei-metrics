@@ -1,18 +1,19 @@
 services:
   huawei_metrics:
+    build: .
     container_name: huawei_metrics
     hostname: huawei_metrics
     image: krlsedu/huawei-metrics:latest
     environment:
       HUAWEI_HOST: 192.168.3.1
       HUAWEI_USER: admin
-      HUAWEI_PASSWORD: yourpassword
+      HUAWEI_PASSWORD: changeme
       TIME_SLEEP: 15
       # Optional: set CH_HOST to enable ClickHouse persistence
       # CH_HOST: clickhouse
       # CH_PORT: 8123
       # CH_USER: admin
-      # CH_PASS: yourpassword
+      # CH_PASS: changeme
       # CH_DB: default
       # CH_TTL_DAYS: 90
     restart: unless-stopped
