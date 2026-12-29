@@ -150,6 +150,8 @@ For local development, the repository's root [`docker-compose.yml`](docker-compo
 | `huawei_devices_online_total` | Gauge | — | Total active (online) devices reported by the router. |
 | `huawei_devices_offline_total` | Gauge | — | Total inactive (offline) devices known by the router. |
 | `huawei_router_uptime_seconds` | Gauge | `model`, `firmware` | Router uptime in seconds. |
+| `huawei_router_cpu_usage_percent` | Gauge | `mesh_node`, `role`, `is_main`, `subsystem` | Router CPU usage percentage (`0–100`) per discovered Mesh node and ASCII subsystem (`total`, `system`, `wifi`, `dns`, `hilink`, `smarthome`, `webservice`, `sntp`). |
+| `huawei_router_memory_usage_percent` | Gauge | `mesh_node`, `role`, `is_main`, `subsystem` | Router memory usage percentage (`0–100`) per discovered Mesh node and ASCII subsystem *(official HarmonyOS firmware exposes CPU/memory `%` only — no temperature sensors)*. |
 | `huawei_wan_status` | Gauge | `access_type`, `connection_type` | WAN link connectivity status (`1=connected`, `0=disconnected`). |
 | `huawei_wan_uptime_seconds` | Gauge | — | WAN connection uptime in seconds. |
 | `huawei_exporter_scrape_success` | Gauge | — | Whether the last router scrape succeeded (`1=yes`, `0=no`). |
@@ -175,8 +177,8 @@ Ready-to-import, datasource-templated dashboards are available under [`grafana/`
 
 | Datasource | English | Português (Brasil) | Highlights |
 | :--- | :--- | :--- | :--- |
-| **Prometheus** | [`dashboard_huawei_prometheus_en.json`](grafana/dashboard_huawei_prometheus_en.json) | [`dashboard_huawei_prometheus_pt-BR.json`](grafana/dashboard_huawei_prometheus_pt-BR.json) | 27 panels: WAN/router status, Mesh node health & active clients, throughput, RSSI & PHY link rate, Top 10 rankings, full aggregated per-device rankings (all networks/Mesh nodes), traffic by band, and Mesh roaming table. |
-| **ClickHouse** *(optional)* | [`dashboard_huawei_clickhouse_en.json`](grafana/dashboard_huawei_clickhouse_en.json) | [`dashboard_huawei_clickhouse_pt-BR.json`](grafana/dashboard_huawei_clickhouse_pt-BR.json) | 20 panels: historical throughput, active Mesh inventory table, RSSI history, Top 10 rankings, full aggregated per-device rankings (all networks/Mesh nodes), traffic by band, and exact Mesh roaming transitions. |
+| **Prometheus** | [`dashboard_huawei_prometheus_en.json`](grafana/dashboard_huawei_prometheus_en.json) | [`dashboard_huawei_prometheus_pt-BR.json`](grafana/dashboard_huawei_prometheus_pt-BR.json) | 31 panels: WAN/router status, unified top CPU & Memory (`%`) history + gauges across all Mesh nodes, Mesh node health & active clients, throughput, RSSI & PHY link rate, Top 10 & full per-device aggregated rankings, traffic by band, and Mesh roaming table. |
+| **ClickHouse** *(optional)* | [`dashboard_huawei_clickhouse_en.json`](grafana/dashboard_huawei_clickhouse_en.json) | [`dashboard_huawei_clickhouse_pt-BR.json`](grafana/dashboard_huawei_clickhouse_pt-BR.json) | 24 panels: unified top CPU & Memory (`%`) history + gauges across all Mesh nodes, historical throughput, active Mesh inventory table, RSSI history, Top 10 & full per-device aggregated rankings, traffic by band, and exact Mesh roaming transitions. |
 
 Import via **Grafana -> Dashboards -> New -> Import**, upload the JSON file, and choose your Prometheus (or ClickHouse) datasource in the top variable selector.
 

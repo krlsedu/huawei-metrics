@@ -2,8 +2,11 @@ import datetime
 import json
 import math
 import os
+import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
+
+_ASCII_SUBSYSTEM_RE = re.compile(r"[^a-z0-9_-]+")
 
 
 def _safe_float(value: Any, default: float = 0.0) -> float:
@@ -212,6 +215,103 @@ def parse_mesh_topology(
     return mac_to_node, list(nodes_by_name.values())
 
 
+def _normalize_subsystem(item: Dict[str, Any]) -> str:
+    """Extract a safe ASCII subsystem label from a `/api/system/processstatus` entry.
+
+    Uses `Icon` (ASCII identifier) instead of `Name` (localized Chinese text on
+    HarmonyOS routers), mapping empty `Icon` / `Total` entries to `"total"`.
+    """
+    icon = str(item.get("Icon") or "").strip().lower()
+    name = str(item.get("Name") or "").strip().lower()
+    if not icon or name == "total":
+        return "total"
+    cleaned = _ASCII_SUBSYSTEM_RE.sub("_", icon).strip("_")
+    return cleaned or "unknown"
+
+
+def _clamp_percent(value: Any) -> Optional[float]:
+    parsed = _safe_float(value, default=math.nan)
+    if math.isnan(parsed):
+        return None
+    return max(0.0, min(100.0, parsed))
+
+
+def parse_process_status(
+    nodes_raw: List[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Parse multi-node `/api/system/processstatus` payloads into Prometheus records and summaries."""
+    prom_records: List[Dict[str, Any]] = []
+    node_summaries: List[Dict[str, Any]] = []
+
+    for node in nodes_raw or []:
+        if not isinstance(node, dict):
+            continue
+        procs = node.get("processes")
+        if not isinstance(procs, list) or not procs:
+            continue
+
+        is_main = bool(node.get("is_main"))
+        role = "primary" if is_main else "satellite"
+        mac = str(node.get("mac") or "").strip().upper()
+        mesh_node = str(node.get("device_name") or "").strip() or mac or role
+
+        seen_subsystems = set()
+        total_cpu: Optional[float] = None
+        total_mem: Optional[float] = None
+        subsystems_map: Dict[str, Dict[str, float]] = {}
+
+        for item in procs:
+            if not isinstance(item, dict):
+                continue
+            subsystem = _normalize_subsystem(item)
+            if subsystem in seen_subsystems:
+                continue
+            cpu = _clamp_percent(item.get("CpuUsage"))
+            mem = _clamp_percent(item.get("MemUsage"))
+            if cpu is None and mem is None:
+                continue
+
+            seen_subsystems.add(subsystem)
+            cpu_val = cpu if cpu is not None else 0.0
+            mem_val = mem if mem is not None else 0.0
+
+            prom_records.append(
+                {
+                    "mesh_node": mesh_node,
+                    "role": role,
+                    "is_main": "true" if is_main else "false",
+                    "mac": mac,
+                    "subsystem": subsystem,
+                    "cpu_percent": cpu_val,
+                    "memory_percent": mem_val,
+                }
+            )
+
+            if subsystem == "total":
+                total_cpu = cpu_val
+                total_mem = mem_val
+            else:
+                subsystems_map[subsystem] = {
+                    "cpu_percent": cpu_val,
+                    "memory_percent": mem_val,
+                }
+
+        if total_cpu is not None or total_mem is not None:
+            node_summaries.append(
+                {
+                    "mesh_node": mesh_node,
+                    "role": role,
+                    "is_main": is_main,
+                    "mac": mac,
+                    "cpu_percent": total_cpu if total_cpu is not None else 0.0,
+                    "memory_percent": total_mem if total_mem is not None else 0.0,
+                    "subsystems": subsystems_map,
+                }
+            )
+
+    return prom_records, node_summaries
+
+
 class MetricsCollector:
     """Stateful, counter-reset-safe metrics processor for Prometheus and ClickHouse."""
 
@@ -317,6 +417,16 @@ class MetricsCollector:
         )
 
         mac_to_node, mesh_nodes = parse_mesh_topology(topology, hosts, primary_name=primary_name)
+        process_records, router_resources = parse_process_status(raw_data.get("process_status") or [])
+
+        if router_resources:
+            res_by_name = {r["mesh_node"]: r for r in router_resources}
+            res_by_mac = {r["mac"]: r for r in router_resources if r["mac"]}
+            for node in mesh_nodes:
+                matched = res_by_name.get(node["name"]) or (res_by_mac.get(node["mac"]) if node.get("mac") else None)
+                if matched:
+                    node["cpu_percent"] = matched["cpu_percent"]
+                    node["memory_percent"] = matched["memory_percent"]
 
         online_count = 0
         offline_count = 0
@@ -431,9 +541,12 @@ class MetricsCollector:
             wandetect=wandetect,
             scrape_duration=scrape_duration,
             scrape_ts=ts,
+            process_records=process_records,
         )
 
-        clickhouse_rows, json_metrics = self._format_outputs(active_records, dt)
+        clickhouse_rows, json_metrics = self._format_outputs(
+            active_records, dt, router_resources=router_resources
+        )
 
         mesh_topology_payload = {
             "timestamp": dt.isoformat(),
@@ -441,6 +554,7 @@ class MetricsCollector:
             "online_devices": online_count,
             "offline_devices": offline_count,
             "nodes": mesh_nodes,
+            "router_resources": router_resources,
         }
 
         return {
@@ -457,13 +571,14 @@ class MetricsCollector:
         self,
         active_records: List[Dict[str, Any]],
         dt: datetime.datetime,
+        router_resources: Optional[List[Dict[str, Any]]] = None,
     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         clickhouse_rows: List[Dict[str, Any]] = []
         json_metrics: List[Dict[str, Any]] = []
         iso_ts = dt.isoformat()
 
         for rec in active_records:
-            payload = {
+            payload: Dict[str, Any] = {
                 "tx_rate_kbps": rec["tx_rate_kbps"],
                 "rx_rate_kbps": rec["rx_rate_kbps"],
                 "tx_interval_traffic_kb": rec["tx_interval_traffic_kb"],
@@ -482,6 +597,8 @@ class MetricsCollector:
                 "phy_mode": rec["phy_mode"],
                 "link_rate_mbps": rec["link_rate_mbps"],
             }
+            if rec["host"] == "Wan" and router_resources:
+                payload["router_resources"] = router_resources
 
             clickhouse_rows.append(
                 {
@@ -511,6 +628,7 @@ class MetricsCollector:
         wandetect: Dict[str, Any],
         scrape_duration: float,
         scrape_ts: float,
+        process_records: Optional[List[Dict[str, Any]]] = None,
     ) -> str:
         lines: List[str] = []
         prefix = f"huawei_{self.metric_name}"
@@ -669,6 +787,34 @@ class MetricsCollector:
             lines.append("# HELP huawei_wan_uptime_seconds WAN connection uptime in seconds")
             lines.append("# TYPE huawei_wan_uptime_seconds gauge")
             lines.append(f"huawei_wan_uptime_seconds {wan_uptime}")
+
+        # 7b. Router CPU & Memory usage (%) across all discovered Mesh nodes
+        if process_records:
+            lines.append("# HELP huawei_router_cpu_usage_percent Router CPU usage percentage (0-100) per Mesh node and subsystem")
+            lines.append("# TYPE huawei_router_cpu_usage_percent gauge")
+            for proc in process_records:
+                labels = _format_labels(
+                    {
+                        "mesh_node": proc["mesh_node"],
+                        "role": proc["role"],
+                        "is_main": proc["is_main"],
+                        "subsystem": proc["subsystem"],
+                    }
+                )
+                lines.append(f"huawei_router_cpu_usage_percent{labels} {proc['cpu_percent']}")
+
+            lines.append("# HELP huawei_router_memory_usage_percent Router memory usage percentage (0-100) per Mesh node and subsystem")
+            lines.append("# TYPE huawei_router_memory_usage_percent gauge")
+            for proc in process_records:
+                labels = _format_labels(
+                    {
+                        "mesh_node": proc["mesh_node"],
+                        "role": proc["role"],
+                        "is_main": proc["is_main"],
+                        "subsystem": proc["subsystem"],
+                    }
+                )
+                lines.append(f"huawei_router_memory_usage_percent{labels} {proc['memory_percent']}")
 
         # 8. Exporter self-observability
         lines.append("# HELP huawei_exporter_scrape_success Whether the last router scrape succeeded (1=yes, 0=no)")

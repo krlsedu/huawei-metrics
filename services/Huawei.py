@@ -122,6 +122,7 @@ class HuaweiClient:
         self.session.headers.update({"User-Agent": "huawei-metrics/2.0"})
         self._authenticated = False
         self._preferred_inverted_hmac: Optional[bool] = None
+        self._node_clients: Dict[str, "HuaweiClient"] = {}
 
     def _fetch_csrf(self) -> Tuple[str, str]:
         for path in ("/html/index.html", "/"):
@@ -247,6 +248,97 @@ class HuaweiClient:
             logger.warning("Optional endpoint %s unavailable: %s", path, exc)
             return default
 
+    @staticmethod
+    def _normalize_base_url(raw_url: Any) -> str:
+        text = str(raw_url or "").strip().rstrip("/")
+        if not text:
+            return ""
+        if text.startswith(("http://", "https://")):
+            return text
+        return f"http://{text}"
+
+    def _get_node_client(self, node_url: str) -> "HuaweiClient":
+        client = self._node_clients.get(node_url)
+        if client is None:
+            client = HuaweiClient(
+                host=node_url,
+                user=self.user,
+                password=self.password,
+                timeout=self.timeout,
+            )
+            self._node_clients[node_url] = client
+        return client
+
+    def collect_process_status(self, deviceinfo: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        """Discover all Mesh nodes via /api/system/diagnose_crash_devlist and collect /api/system/processstatus.
+
+        Reuses per-node SCRAM-SHA256 sessions and isolates satellite errors so a single
+        unreachable Mesh node never breaks collection for the primary router or other nodes.
+        """
+        info = deviceinfo if isinstance(deviceinfo, dict) else {}
+        primary_name = (
+            str(info.get("FriendlyName") or "").strip()
+            or str(info.get("DeviceName") or "").strip()
+            or "primary"
+        )
+
+        devlist = self.get_optional_json("/api/system/diagnose_crash_devlist", None)
+        results: List[Dict[str, Any]] = []
+        active_sat_urls = set()
+
+        if isinstance(devlist, list) and devlist:
+            for entry in devlist:
+                if not isinstance(entry, dict):
+                    continue
+                node_url = self._normalize_base_url(entry.get("URL"))
+                is_main = bool(entry.get("IsMainDevice")) or (bool(node_url) and node_url == self.base_url)
+                mac = str(entry.get("MACAddress") or "").strip().upper()
+                device_name = (
+                    str(entry.get("DeviceName") or "").strip()
+                    or (primary_name if is_main else (mac or "satellite"))
+                )
+
+                if is_main:
+                    procs = self.get_optional_json("/api/system/processstatus", None)
+                else:
+                    if not node_url:
+                        continue
+                    active_sat_urls.add(node_url)
+                    try:
+                        sat_client = self._get_node_client(node_url)
+                        procs = sat_client.get_optional_json("/api/system/processstatus", None)
+                    except Exception as exc:
+                        logger.warning("Failed to collect processstatus from Mesh node %s: %s", device_name, exc)
+                        procs = None
+
+                if isinstance(procs, list) and procs:
+                    results.append(
+                        {
+                            "device_name": device_name,
+                            "mac": mac,
+                            "is_main": is_main,
+                            "processes": procs,
+                        }
+                    )
+
+            stale_urls = [u for u in self._node_clients if u not in active_sat_urls]
+            for stale_url in stale_urls:
+                del self._node_clients[stale_url]
+
+        if not results:
+            procs = self.get_optional_json("/api/system/processstatus", None)
+            if isinstance(procs, list) and procs:
+                results.append(
+                    {
+                        "device_name": primary_name,
+                        "mac": "",
+                        "is_main": True,
+                        "processes": procs,
+                    }
+                )
+
+        return results
+
     def collect_all(self) -> Dict[str, Any]:
         """Collect all router and HarmonyOS Mesh+ endpoints in a single consistent round."""
         hosts = self.get_json("/api/system/HostInfo")
@@ -274,12 +366,15 @@ class HuaweiClient:
         else:
             deviceinfo = {}
 
+        process_status = self.collect_process_status(deviceinfo=deviceinfo)
+
         return {
             "hosts": hosts,
             "wan": wan,
             "topology": topology,
             "wandetect": wandetect,
             "deviceinfo": deviceinfo,
+            "process_status": process_status,
         }
 
 

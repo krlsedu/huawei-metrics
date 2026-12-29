@@ -537,6 +537,364 @@
             "axisLabel": "",
             "axisPlacement": "auto",
             "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "max": 100,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 65
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 4
+      },
+      "id": 28,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "huawei_router_cpu_usage_percent{subsystem=\"total\", mesh_node=~\"$mesh_node\"}",
+          "legendFormat": "{{mesh_node}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "CPU dos Roteadores (%)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "max": 100,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 65
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 4,
+        "x": 8,
+        "y": 4
+      },
+      "id": 29,
+      "options": {
+        "minVizHeight": 75,
+        "minVizWidth": 75,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true,
+        "sizing": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "huawei_router_cpu_usage_percent{subsystem=\"total\", mesh_node=~\"$mesh_node\"}",
+          "instant": true,
+          "legendFormat": "{{mesh_node}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "CPU Atual (%)",
+      "type": "gauge"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "gradientMode": "opacity",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "decimals": 0,
+          "max": 100,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 65
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 12,
+        "y": 4
+      },
+      "id": 30,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "huawei_router_memory_usage_percent{subsystem=\"total\", mesh_node=~\"$mesh_node\"}",
+          "legendFormat": "{{mesh_node}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Memória dos Roteadores (%)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "max": 100,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 4,
+        "x": 20,
+        "y": 4
+      },
+      "id": 31,
+      "options": {
+        "minVizHeight": 75,
+        "minVizWidth": 75,
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": false,
+        "showThresholdMarkers": true,
+        "sizing": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "huawei_router_memory_usage_percent{subsystem=\"total\", mesh_node=~\"$mesh_node\"}",
+          "instant": true,
+          "legendFormat": "{{mesh_node}}",
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "title": "Memória Atual (%)",
+      "type": "gauge"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
             "barWidthFactor": 0.6,
             "drawStyle": "line",
             "fillOpacity": 12,
@@ -583,7 +941,7 @@
         "h": 8,
         "w": 18,
         "x": 0,
-        "y": 4
+        "y": 11
       },
       "id": 8,
       "options": {
@@ -663,7 +1021,7 @@
         "h": 4,
         "w": 3,
         "x": 18,
-        "y": 4
+        "y": 11
       },
       "id": 9,
       "options": {
@@ -727,7 +1085,7 @@
         "h": 8,
         "w": 3,
         "x": 21,
-        "y": 4
+        "y": 11
       },
       "id": 11,
       "options": {
@@ -791,7 +1149,7 @@
         "h": 4,
         "w": 3,
         "x": 18,
-        "y": 8
+        "y": 15
       },
       "id": 10,
       "options": {
@@ -893,7 +1251,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 12
+        "y": 19
       },
       "id": 12,
       "options": {
@@ -975,7 +1333,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 12
+        "y": 19
       },
       "id": 13,
       "options": {
@@ -1097,7 +1455,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 19
+        "y": 26
       },
       "id": 14,
       "options": {
@@ -1202,7 +1560,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 27
+        "y": 34
       },
       "id": 15,
       "options": {
@@ -1307,7 +1665,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 35
+        "y": 42
       },
       "id": 16,
       "options": {
@@ -1399,7 +1757,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 43
+        "y": 50
       },
       "id": 17,
       "options": {
@@ -1497,7 +1855,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 43
+        "y": 50
       },
       "id": 18,
       "options": {
@@ -1595,7 +1953,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 43
+        "y": 50
       },
       "id": 19,
       "options": {
@@ -1693,7 +2051,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 51
+        "y": 58
       },
       "id": 25,
       "options": {
@@ -1789,7 +2147,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 51
+        "y": 58
       },
       "id": 26,
       "options": {
@@ -1885,7 +2243,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 51
+        "y": 58
       },
       "id": 27,
       "options": {
@@ -2009,7 +2367,7 @@
         "h": 9,
         "w": 12,
         "x": 0,
-        "y": 59
+        "y": 66
       },
       "id": 20,
       "options": {
@@ -2114,7 +2472,7 @@
         "h": 9,
         "w": 12,
         "x": 12,
-        "y": 59
+        "y": 66
       },
       "id": 21,
       "options": {
@@ -2195,7 +2553,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 68
+        "y": 75
       },
       "id": 22,
       "options": {
@@ -2304,7 +2662,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 68
+        "y": 75
       },
       "id": 23,
       "options": {
@@ -2463,7 +2821,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 76
+        "y": 83
       },
       "id": 24,
       "options": {

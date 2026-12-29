@@ -13,7 +13,7 @@ from services.Huawei import (
     is_session_expired_response,
     parse_csrf_meta,
 )
-from services.Metrics import MetricsCollector, extract_rssi, parse_mesh_topology
+from services.Metrics import MetricsCollector, extract_rssi, parse_mesh_topology, parse_process_status
 
 
 def _make_sample_raw_data(tx_primary="1000", rx_primary="2000", tx_sat="500", rx_sat="800"):
@@ -481,6 +481,151 @@ class TestFlaskAppAndWorker(unittest.TestCase):
         stale_body = stale_prom.get_data(as_text=True)
         self.assertIn("huawei_exporter_scrape_success 0", stale_body)
         self.assertNotIn("huawei_network_traffic_rate", stale_body)
+
+
+class TestRouterCpuMemoryMultiNode(unittest.TestCase):
+    @staticmethod
+    def _sample_processstatus(total_cpu=17, total_mem=61):
+        return [
+            {"Name": "Total", "Icon": "", "CpuUsage": total_cpu, "MemUsage": total_mem},
+            {"Name": "系统关键进程", "Icon": "system", "CpuUsage": total_cpu, "MemUsage": 47},
+            {"Name": "WiFi系统进程", "Icon": "wifi", "CpuUsage": 0, "MemUsage": 3},
+            {"Name": "DNS域名解析进程", "Icon": "dns", "CpuUsage": 0, "MemUsage": 4},
+            {"Name": "Hilink智联管理进程", "Icon": "hilink", "CpuUsage": 0, "MemUsage": 0},
+            {"Name": "智能开放平台进程", "Icon": "smarthome", "CpuUsage": 0, "MemUsage": 1},
+            {"Name": "Web服务进程", "Icon": "webservice", "CpuUsage": 0, "MemUsage": 4},
+            {"Name": "系统时间同步进程", "Icon": "sntp", "CpuUsage": 0, "MemUsage": 2},
+        ]
+
+    def test_parse_process_status_total_and_ascii_subsystems(self):
+        nodes_raw = [
+            {
+                "device_name": "HUAWEI WiFi AX3 Pro",
+                "mac": "00:00:00:00:00:01",
+                "is_main": True,
+                "processes": self._sample_processstatus(17, 61)
+                + [{"Name": "Clamped", "Icon": "extra", "CpuUsage": 150, "MemUsage": -5}],
+            },
+            {
+                "device_name": "HUAWEI-AX3S",
+                "mac": "BB:BB:BB:BB:BB:01",
+                "is_main": False,
+                "processes": self._sample_processstatus(3, 39),
+            },
+        ]
+        prom_records, summaries = parse_process_status(nodes_raw)
+        self.assertEqual(len(summaries), 2)
+        self.assertEqual(summaries[0]["mesh_node"], "HUAWEI WiFi AX3 Pro")
+        self.assertEqual(summaries[0]["cpu_percent"], 17.0)
+        self.assertEqual(summaries[0]["memory_percent"], 61.0)
+        self.assertEqual(summaries[1]["mesh_node"], "HUAWEI-AX3S")
+        self.assertEqual(summaries[1]["role"], "satellite")
+        self.assertEqual(summaries[1]["memory_percent"], 39.0)
+
+        # Ensure all subsystem labels are pure ASCII (no Chinese Name leakage)
+        for rec in prom_records:
+            self.assertTrue(rec["subsystem"].isascii())
+        clamped = next(r for r in prom_records if r["subsystem"] == "extra")
+        self.assertEqual(clamped["cpu_percent"], 100.0)
+        self.assertEqual(clamped["memory_percent"], 0.0)
+
+    def test_collect_process_status_multi_node_cache_and_satellite_isolation(self):
+        primary = HuaweiClient(host="192.168.3.1", user="admin", password="pwd", session=MagicMock())
+        devlist = [
+            {"URL": "http://192.168.3.1", "IsMainDevice": True, "MACAddress": "00:00:00:00:00:01", "DeviceName": "AX3 Pro"},
+            {"URL": "http://192.168.3.2", "IsMainDevice": False, "MACAddress": "BB:BB:BB:BB:BB:01", "DeviceName": "AX3S-1"},
+            {"URL": "http://192.168.3.3", "IsMainDevice": False, "MACAddress": "BB:BB:BB:BB:BB:02", "DeviceName": "AX3S-2"},
+        ]
+
+        primary_procs = self._sample_processstatus(12, 58)
+        sat1_procs = self._sample_processstatus(2, 39)
+
+        sat1_client = MagicMock()
+        sat1_client.get_optional_json.return_value = sat1_procs
+        sat2_client = MagicMock()
+        sat2_client.get_optional_json.side_effect = RuntimeError("satellite offline")
+
+        def _fake_opt_json(path, default):
+            if path == "/api/system/diagnose_crash_devlist":
+                return devlist
+            if path == "/api/system/processstatus":
+                return primary_procs
+            return default
+
+        created_clients = {"http://192.168.3.2": sat1_client, "http://192.168.3.3": sat2_client}
+
+        with patch.object(primary, "get_optional_json", side_effect=_fake_opt_json):
+            with patch("services.Huawei.HuaweiClient", side_effect=lambda host, **kw: created_clients[host]) as cls_mock:
+                res1 = primary.collect_process_status({"FriendlyName": "AX3 Pro"})
+                self.assertEqual([r["device_name"] for r in res1], ["AX3 Pro", "AX3S-1"])
+                self.assertEqual(cls_mock.call_count, 2)
+
+                # Second scrape reuses cached satellite clients without recreating them
+                res2 = primary.collect_process_status({"FriendlyName": "AX3 Pro"})
+                self.assertEqual([r["device_name"] for r in res2], ["AX3 Pro", "AX3S-1"])
+                self.assertEqual(cls_mock.call_count, 2)
+
+    def test_collect_process_status_fallback_when_devlist_unavailable(self):
+        primary = HuaweiClient(host="192.168.3.1", user="admin", password="pwd", session=MagicMock())
+        primary_procs = self._sample_processstatus(9, 55)
+
+        def _fake_opt_json(path, default):
+            if path == "/api/system/diagnose_crash_devlist":
+                return None
+            if path == "/api/system/processstatus":
+                return primary_procs
+            return default
+
+        with patch.object(primary, "get_optional_json", side_effect=_fake_opt_json):
+            res = primary.collect_process_status({"FriendlyName": "AX3 Pro"})
+            self.assertEqual(len(res), 1)
+            self.assertEqual(res[0]["device_name"], "AX3 Pro")
+            self.assertTrue(res[0]["is_main"])
+
+    def test_prometheus_clickhouse_and_topology_emit_cpu_memory(self):
+        raw = _make_sample_raw_data()
+        raw["process_status"] = [
+            {
+                "device_name": "HUAWEI WiFi AX3 Pro",
+                "mac": "00:00:00:00:00:01",
+                "is_main": True,
+                "processes": self._sample_processstatus(21, 62),
+            },
+            {
+                "device_name": "HUAWEI-AX3S",
+                "mac": "BB:BB:BB:BB:BB:01",
+                "is_main": False,
+                "processes": self._sample_processstatus(4, 38),
+            },
+        ]
+        collector = MetricsCollector()
+        snap = collector.process_scrape(raw, now_ts=2000.0)
+        prom = snap["prometheus_text"]
+
+        self.assertIn(
+            'huawei_router_cpu_usage_percent{mesh_node="HUAWEI WiFi AX3 Pro", role="primary", is_main="true", subsystem="total"} 21.0',
+            prom,
+        )
+        self.assertIn(
+            'huawei_router_memory_usage_percent{mesh_node="HUAWEI-AX3S", role="satellite", is_main="false", subsystem="total"} 38.0',
+            prom,
+        )
+        self.assertIn(
+            'huawei_router_memory_usage_percent{mesh_node="HUAWEI WiFi AX3 Pro", role="primary", is_main="true", subsystem="wifi"} 3.0',
+            prom,
+        )
+
+        # ClickHouse keeps exact (timestamp, host, data) schema with zero extra rows;
+        # router_resources lives inside the Wan row so client queries are unaffected.
+        wan_row = next(r for r in snap["clickhouse_rows"] if r["host"] == "Wan")
+        wan_data = json.loads(wan_row["data"])
+        self.assertEqual(len(wan_data["router_resources"]), 2)
+        self.assertEqual(wan_data["router_resources"][1]["memory_percent"], 38.0)
+
+        # Mesh topology nodes enriched with current CPU/RAM
+        nodes_by_name = {n["name"]: n for n in snap["mesh_topology"]["nodes"]}
+        self.assertEqual(nodes_by_name["HUAWEI WiFi AX3 Pro"]["cpu_percent"], 21.0)
+        self.assertEqual(nodes_by_name["HUAWEI-AX3S"]["memory_percent"], 38.0)
 
 
 if __name__ == "__main__":
