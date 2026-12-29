@@ -1,10 +1,10 @@
-Release Notes - v26.53.004
+Release Notes - v26.53.005
 
-Abaixo estão as notas de atualização para a versão v26.53.004. Esta versão introduz o suporte à coleta e monitoramento de tráfego de satélites em redes Mesh para roteadores Huawei, expandindo a capacidade de telemetria do sistema. Com a integração de novas métricas no Prometheus e a disponibilização de painéis dedicados no Grafana, a operação passa a ter visibilidade granular do consumo e fluxo de dados em nós secundários da topologia.
+Abaixo estão as notas de atualização para a versão v26.53.005. Esta versão introduz melhorias significativas na arquitetura de coleta de métricas dos dispositivos Huawei, implementando uma rotina de sub-polling com intervalo de 3 segundos e contadores contínuos. As mudanças aprimoram a granularidade temporal do monitoramento, garantem maior precisão no rastreamento de dados históricos no Prometheus/Grafana e atualizam a cobertura de testes e documentações operacionais.
 
 ## 🚀 Features
-* **Métricas Mesh / Monitoramento Huawei:** Implementada a funcionalidade de coleta e exportação de métricas de tráfego de dados (bytes trafegados e pacotes) provenientes de satélites Mesh em equipamentos Huawei. A motivação técnica foi suprir a falta de observabilidade do volume de dados roteado por nós secundários, permitindo que a camada de monitoramento consolide informações completas da topologia distribuída. Como impacto prático, foram atualizados os dashboards no Grafana (versões PT-BR e EN) com painéis dedicados ao tráfego Mesh, ampliados os testes unitários cobrindo cenários de parsing dessas métricas e atualizadas as documentações de referência para facilitar a homologação e operação (`services/Metrics.py`).
-  * *Commit: `4620e76` | Autor: @krlsedu*
+* **Métricas / Coleta Huawei:** Implementação do mecanismo de sub-polling de alta frequência com ciclo de 3 segundos e cálculo de métricas em contadores contínuos (`services/Metrics.py`). A alteração foi desenvolvida para atender à demanda de telemetria em tempo real (CSCTRACKER-232), permitindo capturar picos curtos e oscilações rápidas que anteriormente eram perdidos por janelas de coleta espaçadas. O impacto inclui dashboards no Grafana consideravelmente mais precisos, menor taxa de distorção em cálculos de taxas (`rate`/`irate`) e maior confiabilidade na observabilidade das interfaces e tráfego dos equipamentos Huawei.
+  * *Commit: `e2cfecd` | Autor: @krlsedu*
 
 ## 🐛 Fixes
 *(Nenhuma alteração desta categoria nesta versão)*
