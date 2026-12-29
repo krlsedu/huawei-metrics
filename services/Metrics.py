@@ -312,6 +312,144 @@ def parse_process_status(
     return prom_records, node_summaries
 
 
+def _parse_bandwidth_mhz(raw_bw: Any) -> Optional[int]:
+    """Extract maximum channel width in MHz from strings like '20', '20/40/80', or '160MHz'."""
+    nums = [int(m) for m in re.findall(r"\d+", str(raw_bw or ""))]
+    return max(nums) if nums else None
+
+
+def parse_node_telemetry(nodes_raw: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Parse multi-node Ethernet ports, Wi-Fi radios, per-node uptime, and firmware status."""
+    eth_ports: List[Dict[str, Any]] = []
+    wifi_radios: List[Dict[str, Any]] = []
+    node_uptimes: List[Dict[str, Any]] = []
+    firmware_states: List[Dict[str, Any]] = []
+    per_node_extra: Dict[str, Dict[str, Any]] = {}
+
+    for node in nodes_raw or []:
+        if not isinstance(node, dict):
+            continue
+        is_main = bool(node.get("is_main"))
+        role = "primary" if is_main else "satellite"
+        mac = str(node.get("mac") or "").strip().upper()
+        mesh_node = str(node.get("device_name") or "").strip() or mac or role
+
+        extra = per_node_extra.setdefault(
+            mesh_node,
+            {
+                "mesh_node": mesh_node,
+                "role": role,
+                "is_main": is_main,
+                "mac": mac,
+                "uptime_seconds": None,
+                "firmware": "",
+                "eth_ports": [],
+                "wifi_radios": [],
+                "firmware_update_available": None,
+            },
+        )
+
+        # 1. Per-node uptime & firmware
+        devinfo = node.get("deviceinfo") if isinstance(node.get("deviceinfo"), dict) else {}
+        uptime_val = _safe_int(devinfo.get("UpTime"))
+        model = str(devinfo.get("FriendlyName") or devinfo.get("DeviceName") or mesh_node).strip()
+        firmware = str(devinfo.get("SoftwareVersion") or "").strip()
+        if uptime_val is not None:
+            extra["uptime_seconds"] = uptime_val
+            extra["firmware"] = firmware
+            node_uptimes.append(
+                {
+                    "mesh_node": mesh_node,
+                    "role": role,
+                    "model": model,
+                    "firmware": firmware or "unknown",
+                    "uptime_seconds": uptime_val,
+                }
+            )
+
+        # 2. Ethernet physical ports
+        seen_ports = set()
+        for port in node.get("eth_ports") or []:
+            if not isinstance(port, dict):
+                continue
+            port_name = str(port.get("PortName") or "").strip()
+            if not port_name or port_name in seen_ports:
+                continue
+            seen_ports.add(port_name)
+            status = 1 if _safe_int(port.get("Status"), 0) else 0
+            speed = max(0, _safe_int(port.get("Speed"), 0) or 0)
+            rec = {
+                "mesh_node": mesh_node,
+                "role": role,
+                "port": port_name,
+                "status": status,
+                "speed_mbps": speed,
+            }
+            eth_ports.append(rec)
+            extra["eth_ports"].append({"port": port_name, "status": status, "speed_mbps": speed})
+
+        # 3. Wi-Fi radios (2.4GHz / 5GHz)
+        seen_bands = set()
+        for radio in node.get("wifi_radios") or []:
+            if not isinstance(radio, dict):
+                continue
+            band = str(radio.get("band") or "").strip()
+            if not band or band in seen_bands:
+                continue
+            seen_bands.add(band)
+            enabled = 1 if _safe_int(radio.get("enable"), 0) else 0
+            channel = _safe_int(radio.get("channel"))
+            bw_str = str(radio.get("bandwidth") or "").strip()
+            bw_mhz = _parse_bandwidth_mhz(bw_str)
+            tx_power = _clamp_percent(radio.get("tx_power"))
+            rec = {
+                "mesh_node": mesh_node,
+                "role": role,
+                "band": band,
+                "enabled": enabled,
+                "channel": channel,
+                "bandwidth": bw_str or "unknown",
+                "bandwidth_mhz": bw_mhz,
+                "tx_power_percent": tx_power,
+            }
+            wifi_radios.append(rec)
+            extra["wifi_radios"].append(
+                {
+                    "band": band,
+                    "enabled": enabled,
+                    "channel": channel,
+                    "bandwidth": bw_str,
+                    "bandwidth_mhz": bw_mhz,
+                    "tx_power_percent": tx_power,
+                }
+            )
+
+        # 4. Firmware update availability
+        online_state = node.get("online_state") if isinstance(node.get("online_state"), dict) else {}
+        cur_ver = str(online_state.get("current_version") or firmware or "").strip()
+        latest_ver = str(online_state.get("latest_version") or "").strip()
+        if cur_ver and latest_ver:
+            update_avail = 1 if latest_ver != cur_ver else 0
+            extra["firmware_update_available"] = update_avail
+            firmware_states.append(
+                {
+                    "mesh_node": mesh_node,
+                    "role": role,
+                    "current_version": cur_ver,
+                    "latest_version": latest_ver,
+                    "update_available": update_avail,
+                }
+            )
+
+    return {
+        "eth_ports": eth_ports,
+        "wifi_radios": wifi_radios,
+        "node_uptimes": node_uptimes,
+        "firmware_states": firmware_states,
+        "per_node_extra": per_node_extra,
+    }
+
+
 class MetricsCollector:
     """Stateful, counter-reset-safe metrics processor for Prometheus and ClickHouse."""
 
@@ -417,25 +555,65 @@ class MetricsCollector:
         )
 
         mac_to_node, mesh_nodes = parse_mesh_topology(topology, hosts, primary_name=primary_name)
-        process_records, router_resources = parse_process_status(raw_data.get("process_status") or [])
+        node_telemetry_raw = raw_data.get("node_telemetry") or raw_data.get("process_status") or []
+        process_records, router_resources = parse_process_status(node_telemetry_raw)
+        telemetry_extra = parse_node_telemetry(raw_data.get("node_telemetry") or [])
+        per_node_extra = telemetry_extra["per_node_extra"]
+
+        # Merge extra telemetry (uptime, Ethernet ports, Wi-Fi radios, firmware) into router_resources
+        if per_node_extra:
+            res_by_name_map = {r["mesh_node"]: r for r in router_resources}
+            for node_name, extra in per_node_extra.items():
+                target = res_by_name_map.get(node_name)
+                if target is None:
+                    target = {
+                        "mesh_node": node_name,
+                        "role": extra["role"],
+                        "is_main": extra["is_main"],
+                        "mac": extra["mac"],
+                        "cpu_percent": None,
+                        "memory_percent": None,
+                        "subsystems": {},
+                    }
+                    router_resources.append(target)
+                    res_by_name_map[node_name] = target
+                if extra["uptime_seconds"] is not None:
+                    target["uptime_seconds"] = extra["uptime_seconds"]
+                if extra["firmware"]:
+                    target["firmware"] = extra["firmware"]
+                if extra["eth_ports"]:
+                    target["eth_ports"] = extra["eth_ports"]
+                if extra["wifi_radios"]:
+                    target["wifi_radios"] = extra["wifi_radios"]
+                if extra["firmware_update_available"] is not None:
+                    target["firmware_update_available"] = extra["firmware_update_available"]
 
         if router_resources:
             res_by_name = {r["mesh_node"]: r for r in router_resources}
-            res_by_mac = {r["mac"]: r for r in router_resources if r["mac"]}
+            res_by_mac = {r["mac"]: r for r in router_resources if r.get("mac")}
             for node in mesh_nodes:
                 matched = res_by_name.get(node["name"]) or (res_by_mac.get(node["mac"]) if node.get("mac") else None)
                 if matched:
-                    node["cpu_percent"] = matched["cpu_percent"]
-                    node["memory_percent"] = matched["memory_percent"]
+                    if matched.get("cpu_percent") is not None:
+                        node["cpu_percent"] = matched["cpu_percent"]
+                    if matched.get("memory_percent") is not None:
+                        node["memory_percent"] = matched["memory_percent"]
+                    if matched.get("uptime_seconds") is not None:
+                        node["uptime_seconds"] = matched["uptime_seconds"]
+                    if matched.get("firmware"):
+                        node["firmware"] = matched["firmware"]
 
         online_count = 0
         offline_count = 0
+        guest_online_count = 0
         active_records: List[Dict[str, Any]] = []
         active_keys = set()
 
         for item in hosts:
             if item.get("Active") is True:
                 online_count += 1
+                if bool(item.get("IsGuest")):
+                    guest_online_count += 1
             else:
                 offline_count += 1
                 continue
@@ -531,21 +709,35 @@ class MetricsCollector:
                 rec["prom_host"] = rec["host"]
             seen_label_combos[combo] = count + 1
 
+        ipv6_conn_status = str(
+            wandetect.get("IPv6ConnectionStatus") or wan.get("IPv6ConnectionStatus") or ""
+        ).strip()
+        wan_ipv6_up: Optional[int] = (
+            1 if ipv6_conn_status.lower() == "connected" else 0
+        ) if ipv6_conn_status else None
+
         prometheus_text = self._format_prometheus(
             active_records=active_records,
             mesh_nodes=mesh_nodes,
             online_count=online_count,
             offline_count=offline_count,
+            guest_online_count=guest_online_count,
             deviceinfo=deviceinfo,
             wan=wan,
             wandetect=wandetect,
+            wan_ipv6_up=wan_ipv6_up,
             scrape_duration=scrape_duration,
             scrape_ts=ts,
             process_records=process_records,
+            telemetry_extra=telemetry_extra,
         )
 
         clickhouse_rows, json_metrics = self._format_outputs(
-            active_records, dt, router_resources=router_resources
+            active_records,
+            dt,
+            router_resources=router_resources,
+            wan_ipv6_up=wan_ipv6_up,
+            guest_online_count=guest_online_count,
         )
 
         mesh_topology_payload = {
@@ -572,6 +764,8 @@ class MetricsCollector:
         active_records: List[Dict[str, Any]],
         dt: datetime.datetime,
         router_resources: Optional[List[Dict[str, Any]]] = None,
+        wan_ipv6_up: Optional[int] = None,
+        guest_online_count: int = 0,
     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         clickhouse_rows: List[Dict[str, Any]] = []
         json_metrics: List[Dict[str, Any]] = []
@@ -597,8 +791,12 @@ class MetricsCollector:
                 "phy_mode": rec["phy_mode"],
                 "link_rate_mbps": rec["link_rate_mbps"],
             }
-            if rec["host"] == "Wan" and router_resources:
-                payload["router_resources"] = router_resources
+            if rec["host"] == "Wan":
+                if router_resources:
+                    payload["router_resources"] = router_resources
+                if wan_ipv6_up is not None:
+                    payload["wan_ipv6_up"] = wan_ipv6_up
+                payload["guest_devices_online"] = guest_online_count
 
             clickhouse_rows.append(
                 {
@@ -629,6 +827,9 @@ class MetricsCollector:
         scrape_duration: float,
         scrape_ts: float,
         process_records: Optional[List[Dict[str, Any]]] = None,
+        guest_online_count: int = 0,
+        wan_ipv6_up: Optional[int] = None,
+        telemetry_extra: Optional[Dict[str, Any]] = None,
     ) -> str:
         lines: List[str] = []
         prefix = f"huawei_{self.metric_name}"
@@ -752,7 +953,7 @@ class MetricsCollector:
                 )
                 lines.append(f"huawei_mesh_node_clients{labels} {node['active_clients']}")
 
-        # 6. Global online / offline device counts
+        # 6. Global online / offline / guest device counts
         lines.append("# HELP huawei_devices_online_total Total number of active (online) devices reported by the router")
         lines.append("# TYPE huawei_devices_online_total gauge")
         lines.append(f"huawei_devices_online_total {online_count}")
@@ -760,6 +961,10 @@ class MetricsCollector:
         lines.append("# HELP huawei_devices_offline_total Total number of inactive (offline) devices known by the router")
         lines.append("# TYPE huawei_devices_offline_total gauge")
         lines.append(f"huawei_devices_offline_total {offline_count}")
+
+        lines.append("# HELP huawei_devices_guest_online_total Total number of active devices connected to the guest Wi-Fi network")
+        lines.append("# TYPE huawei_devices_guest_online_total gauge")
+        lines.append(f"huawei_devices_guest_online_total {guest_online_count}")
 
         # 7. Router deviceinfo & WAN status
         router_uptime = _safe_int(deviceinfo.get("UpTime"))
@@ -788,6 +993,15 @@ class MetricsCollector:
             lines.append("# TYPE huawei_wan_uptime_seconds gauge")
             lines.append(f"huawei_wan_uptime_seconds {wan_uptime}")
 
+        if wan_ipv6_up is not None:
+            ipv6_type = str(
+                wandetect.get("IPv6AddressingType") or wan.get("IPv6AddrType") or "unknown"
+            )
+            labels = _format_labels({"addressing_type": ipv6_type})
+            lines.append("# HELP huawei_wan_ipv6_status WAN IPv6 connectivity status (1=connected, 0=disconnected)")
+            lines.append("# TYPE huawei_wan_ipv6_status gauge")
+            lines.append(f"huawei_wan_ipv6_status{labels} {wan_ipv6_up}")
+
         # 7b. Router CPU & Memory usage (%) across all discovered Mesh nodes
         if process_records:
             lines.append("# HELP huawei_router_cpu_usage_percent Router CPU usage percentage (0-100) per Mesh node and subsystem")
@@ -815,6 +1029,121 @@ class MetricsCollector:
                     }
                 )
                 lines.append(f"huawei_router_memory_usage_percent{labels} {proc['memory_percent']}")
+
+        # 7c. Multi-node uptime, Ethernet physical ports, Wi-Fi radios, and firmware update status
+        extra = telemetry_extra or {}
+        node_uptimes = extra.get("node_uptimes") or []
+        if node_uptimes:
+            lines.append("# HELP huawei_mesh_node_uptime_seconds Uptime in seconds for each discovered Mesh node")
+            lines.append("# TYPE huawei_mesh_node_uptime_seconds gauge")
+            for item in node_uptimes:
+                labels = _format_labels(
+                    {
+                        "mesh_node": item["mesh_node"],
+                        "role": item["role"],
+                        "model": item["model"],
+                        "firmware": item["firmware"],
+                    }
+                )
+                lines.append(f"huawei_mesh_node_uptime_seconds{labels} {item['uptime_seconds']}")
+
+        eth_ports = extra.get("eth_ports") or []
+        if eth_ports:
+            lines.append("# HELP huawei_eth_port_status Physical Ethernet port link status per Mesh node (1=up, 0=down)")
+            lines.append("# TYPE huawei_eth_port_status gauge")
+            for item in eth_ports:
+                labels = _format_labels(
+                    {
+                        "mesh_node": item["mesh_node"],
+                        "role": item["role"],
+                        "port": item["port"],
+                    }
+                )
+                lines.append(f"huawei_eth_port_status{labels} {item['status']}")
+
+            lines.append("# HELP huawei_eth_port_speed_mbps Negotiated Ethernet port speed in Mbps per Mesh node")
+            lines.append("# TYPE huawei_eth_port_speed_mbps gauge")
+            for item in eth_ports:
+                labels = _format_labels(
+                    {
+                        "mesh_node": item["mesh_node"],
+                        "role": item["role"],
+                        "port": item["port"],
+                    }
+                )
+                lines.append(f"huawei_eth_port_speed_mbps{labels} {item['speed_mbps']}")
+
+        wifi_radios = extra.get("wifi_radios") or []
+        if wifi_radios:
+            lines.append("# HELP huawei_wifi_radio_enabled Wi-Fi radio state per Mesh node and band (1=enabled, 0=disabled)")
+            lines.append("# TYPE huawei_wifi_radio_enabled gauge")
+            for item in wifi_radios:
+                labels = _format_labels(
+                    {
+                        "mesh_node": item["mesh_node"],
+                        "role": item["role"],
+                        "band": item["band"],
+                    }
+                )
+                lines.append(f"huawei_wifi_radio_enabled{labels} {item['enabled']}")
+
+            ch_radios = [r for r in wifi_radios if r.get("channel") is not None]
+            if ch_radios:
+                lines.append("# HELP huawei_wifi_radio_channel Active Wi-Fi channel per Mesh node and band")
+                lines.append("# TYPE huawei_wifi_radio_channel gauge")
+                for item in ch_radios:
+                    labels = _format_labels(
+                        {
+                            "mesh_node": item["mesh_node"],
+                            "role": item["role"],
+                            "band": item["band"],
+                            "bandwidth": item["bandwidth"],
+                        }
+                    )
+                    lines.append(f"huawei_wifi_radio_channel{labels} {item['channel']}")
+
+            bw_radios = [r for r in wifi_radios if r.get("bandwidth_mhz") is not None]
+            if bw_radios:
+                lines.append("# HELP huawei_wifi_radio_bandwidth_mhz Maximum negotiated Wi-Fi channel width in MHz per Mesh node and band")
+                lines.append("# TYPE huawei_wifi_radio_bandwidth_mhz gauge")
+                for item in bw_radios:
+                    labels = _format_labels(
+                        {
+                            "mesh_node": item["mesh_node"],
+                            "role": item["role"],
+                            "band": item["band"],
+                        }
+                    )
+                    lines.append(f"huawei_wifi_radio_bandwidth_mhz{labels} {item['bandwidth_mhz']}")
+
+            pwr_radios = [r for r in wifi_radios if r.get("tx_power_percent") is not None]
+            if pwr_radios:
+                lines.append("# HELP huawei_wifi_radio_tx_power_percent Wi-Fi radio transmit power percentage (0-100) per Mesh node and band")
+                lines.append("# TYPE huawei_wifi_radio_tx_power_percent gauge")
+                for item in pwr_radios:
+                    labels = _format_labels(
+                        {
+                            "mesh_node": item["mesh_node"],
+                            "role": item["role"],
+                            "band": item["band"],
+                        }
+                    )
+                    lines.append(f"huawei_wifi_radio_tx_power_percent{labels} {item['tx_power_percent']}")
+
+        fw_states = extra.get("firmware_states") or []
+        if fw_states:
+            lines.append("# HELP huawei_router_firmware_update_available Whether a newer firmware version is available (1=yes, 0=no)")
+            lines.append("# TYPE huawei_router_firmware_update_available gauge")
+            for item in fw_states:
+                labels = _format_labels(
+                    {
+                        "mesh_node": item["mesh_node"],
+                        "role": item["role"],
+                        "current_version": item["current_version"],
+                        "latest_version": item["latest_version"],
+                    }
+                )
+                lines.append(f"huawei_router_firmware_update_available{labels} {item['update_available']}")
 
         # 8. Exporter self-observability
         lines.append("# HELP huawei_exporter_scrape_success Whether the last router scrape succeeded (1=yes, 0=no)")

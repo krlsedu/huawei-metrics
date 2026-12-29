@@ -2067,6 +2067,459 @@
       ],
       "title": "Roaming — Trocas de Nó Mesh no Período (Todos os Aparelhos)",
       "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 3600
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 12,
+        "x": 0,
+        "y": 76
+      },
+      "id": 25,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n  max(timestamp) AS time,\n  JSONExtractString(node_json, 'mesh_node') AS metric,\n  argMax(JSONExtractInt(node_json, 'uptime_seconds'), timestamp) AS value\nFROM network_metrics\nARRAY JOIN JSONExtractArrayRaw(data, 'router_resources') AS node_json\nWHERE timestamp >= (SELECT max(timestamp) - INTERVAL 2 MINUTE FROM network_metrics)\n  AND host = 'Wan'\n  AND JSONHas(data, 'router_resources')\n  AND JSONExtractInt(node_json, 'uptime_seconds') > 0\n  AND JSONExtractString(node_json, 'mesh_node') IN (${mesh_node:sqlstring})\nGROUP BY metric\nORDER BY metric",
+          "refId": "A"
+        }
+      ],
+      "title": "Uptime Nós Mesh",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "options": {
+                "0": {
+                  "color": "red",
+                  "text": "Desconectado"
+                },
+                "1": {
+                  "color": "green",
+                  "text": "Conectado"
+                }
+              },
+              "type": "value"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 76
+      },
+      "id": 26,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT argMax(JSONExtractInt(data, 'wan_ipv6_up'), timestamp) AS value\nFROM network_metrics\nWHERE timestamp >= (SELECT max(timestamp) - INTERVAL 2 MINUTE FROM network_metrics)\n  AND host = 'Wan'\n  AND JSONHas(data, 'wan_ipv6_up')",
+          "refId": "A"
+        }
+      ],
+      "title": "Status WAN IPv6",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 76
+      },
+      "id": 27,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT argMax(JSONExtractInt(data, 'guest_devices_online'), timestamp) AS value\nFROM network_metrics\nWHERE timestamp >= (SELECT max(timestamp) - INTERVAL 2 MINUTE FROM network_metrics)\n  AND host = 'Wan'\n  AND JSONHas(data, 'guest_devices_online')",
+          "refId": "A"
+        }
+      ],
+      "title": "Clientes Convidado",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "options": {
+                "0": {
+                  "color": "green",
+                  "text": "Atualizado"
+                },
+                "1": {
+                  "color": "orange",
+                  "text": "Atualização Disponível"
+                }
+              },
+              "type": "value"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 76
+      },
+      "id": 28,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT max(JSONExtractInt(node_json, 'firmware_update_available')) AS value\nFROM network_metrics\nARRAY JOIN JSONExtractArrayRaw(data, 'router_resources') AS node_json\nWHERE timestamp >= (SELECT max(timestamp) - INTERVAL 2 MINUTE FROM network_metrics)\n  AND host = 'Wan'\n  AND JSONHas(data, 'router_resources')\n  AND JSONExtractString(node_json, 'mesh_node') IN (${mesh_node:sqlstring})",
+          "refId": "A"
+        }
+      ],
+      "title": "Firmware Nós Mesh",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Velocidade (Mbps)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: Mbps"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "semi-dark-purple",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 10
+                    },
+                    {
+                      "color": "green",
+                      "value": 1000
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "color-background"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 80
+      },
+      "id": 29,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Velocidade (Mbps)"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n  JSONExtractString(node_json, 'mesh_node') AS \"Nó Mesh\",\n  JSONExtractString(port_json, 'port') AS \"Porta\",\n  argMax(JSONExtractInt(port_json, 'speed_mbps'), timestamp) AS \"Velocidade (Mbps)\"\nFROM network_metrics\nARRAY JOIN JSONExtractArrayRaw(data, 'router_resources') AS node_json\nARRAY JOIN JSONExtractArrayRaw(node_json, 'eth_ports') AS port_json\nWHERE timestamp >= (SELECT max(timestamp) - INTERVAL 2 MINUTE FROM network_metrics)\n  AND host = 'Wan'\n  AND JSONHas(data, 'router_resources')\n  AND JSONExtractString(node_json, 'mesh_node') IN (${mesh_node:sqlstring})\nGROUP BY \"Nó Mesh\", \"Porta\"\nORDER BY \"Velocidade (Mbps)\" DESC, \"Nó Mesh\" ASC, \"Porta\" ASC",
+          "refId": "A"
+        }
+      ],
+      "title": "Portas Ethernet Físicas (Velocidade Mbps)",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Largura (MHz)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: MHz"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Potência (%)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 80
+      },
+      "id": 30,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n  JSONExtractString(node_json, 'mesh_node') AS \"Nó Mesh\",\n  JSONExtractString(radio_json, 'band') AS \"Banda\",\n  argMax(JSONExtractInt(radio_json, 'channel'), timestamp) AS \"Canal\",\n  argMax(JSONExtractInt(radio_json, 'bandwidth_mhz'), timestamp) AS \"Largura (MHz)\",\n  argMax(JSONExtractFloat(radio_json, 'tx_power_percent'), timestamp) AS \"Potência (%)\"\nFROM network_metrics\nARRAY JOIN JSONExtractArrayRaw(data, 'router_resources') AS node_json\nARRAY JOIN JSONExtractArrayRaw(node_json, 'wifi_radios') AS radio_json\nWHERE timestamp >= (SELECT max(timestamp) - INTERVAL 2 MINUTE FROM network_metrics)\n  AND host = 'Wan'\n  AND JSONHas(data, 'router_resources')\n  AND JSONExtractString(node_json, 'mesh_node') IN (${mesh_node:sqlstring})\nGROUP BY \"Nó Mesh\", \"Banda\"\nORDER BY \"Nó Mesh\" ASC, \"Banda\" ASC",
+          "refId": "A"
+        }
+      ],
+      "title": "Rádios Wi-Fi — Canal, Largura e Potência",
+      "type": "table"
     }
   ],
   "refresh": "15s",

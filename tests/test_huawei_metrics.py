@@ -13,7 +13,13 @@ from services.Huawei import (
     is_session_expired_response,
     parse_csrf_meta,
 )
-from services.Metrics import MetricsCollector, extract_rssi, parse_mesh_topology, parse_process_status
+from services.Metrics import (
+    MetricsCollector,
+    extract_rssi,
+    parse_mesh_topology,
+    parse_node_telemetry,
+    parse_process_status,
+)
 
 
 def _make_sample_raw_data(tx_primary="1000", rx_primary="2000", tx_sat="500", rx_sat="800"):
@@ -626,6 +632,115 @@ class TestRouterCpuMemoryMultiNode(unittest.TestCase):
         nodes_by_name = {n["name"]: n for n in snap["mesh_topology"]["nodes"]}
         self.assertEqual(nodes_by_name["HUAWEI WiFi AX3 Pro"]["cpu_percent"], 21.0)
         self.assertEqual(nodes_by_name["HUAWEI-AX3S"]["memory_percent"], 38.0)
+
+
+class TestExtendedNodeTelemetryTask231(unittest.TestCase):
+    def test_parse_node_telemetry_eth_wifi_uptime_firmware(self):
+        nodes_raw = [
+            {
+                "device_name": "HUAWEI WiFi AX3 Pro",
+                "mac": "00:00:00:00:00:01",
+                "is_main": True,
+                "deviceinfo": {"FriendlyName": "HUAWEI WiFi AX3 Pro", "SoftwareVersion": "2.1.0.202", "UpTime": 90000},
+                "eth_ports": [
+                    {"PortName": "1", "Status": 1, "Speed": 1000},
+                    {"PortName": "2", "Status": 1, "Speed": 100},
+                    {"PortName": "3", "Status": 0, "Speed": 0},
+                ],
+                "wifi_radios": [
+                    {"band": "2.4GHz", "enable": 1, "channel": 11, "bandwidth": "20", "tx_power": 100},
+                    {"band": "5GHz", "enable": 1, "channel": 149, "bandwidth": "20/40/80", "tx_power": 100},
+                ],
+                "online_state": {"current_version": "2.1.0.202", "latest_version": "2.1.0.202"},
+            },
+            {
+                "device_name": "HUAWEI-AX3S",
+                "mac": "BB:BB:BB:BB:BB:01",
+                "is_main": False,
+                "deviceinfo": {"FriendlyName": "HUAWEI WiFi AX3S", "SoftwareVersion": "3.0.0.43", "UpTime": 500000},
+                "eth_ports": [{"PortName": "1", "Status": 0, "Speed": 0}],
+                "wifi_radios": [{"band": "5GHz", "enable": 1, "channel": 149, "bandwidth": "20/40/80", "tx_power": 80}],
+                "online_state": {"current_version": "3.0.0.43", "latest_version": "3.0.0.50"},
+            },
+        ]
+        parsed = parse_node_telemetry(nodes_raw)
+        self.assertEqual(len(parsed["eth_ports"]), 4)
+        self.assertEqual(parsed["eth_ports"][0]["speed_mbps"], 1000)
+        self.assertEqual(parsed["eth_ports"][1]["speed_mbps"], 100)
+        self.assertEqual(len(parsed["node_uptimes"]), 2)
+        self.assertEqual(parsed["node_uptimes"][1]["uptime_seconds"], 500000)
+
+        bw_5g = next(r for r in parsed["wifi_radios"] if r["mesh_node"] == "HUAWEI WiFi AX3 Pro" and r["band"] == "5GHz")
+        self.assertEqual(bw_5g["bandwidth_mhz"], 80)
+        self.assertEqual(bw_5g["channel"], 149)
+
+        fw_map = {f["mesh_node"]: f["update_available"] for f in parsed["firmware_states"]}
+        self.assertEqual(fw_map["HUAWEI WiFi AX3 Pro"], 0)
+        self.assertEqual(fw_map["HUAWEI-AX3S"], 1)
+
+    def test_prometheus_and_clickhouse_emit_task231_metrics(self):
+        raw = _make_sample_raw_data()
+        raw["hosts"][0]["IsGuest"] = True
+        raw["wandetect"]["IPv6ConnectionStatus"] = "Connected"
+        raw["wandetect"]["IPv6AddressingType"] = "DHCPv6"
+        raw["node_telemetry"] = [
+            {
+                "device_name": "HUAWEI WiFi AX3 Pro",
+                "mac": "00:00:00:00:00:01",
+                "is_main": True,
+                "processes": [{"Name": "Total", "Icon": "", "CpuUsage": 15, "MemUsage": 60}],
+                "deviceinfo": {"FriendlyName": "HUAWEI WiFi AX3 Pro", "SoftwareVersion": "2.1.0.202", "UpTime": 123456},
+                "eth_ports": [{"PortName": "1", "Status": 1, "Speed": 1000}],
+                "wifi_radios": [{"band": "5GHz", "enable": 1, "channel": 149, "bandwidth": "20/40/80", "tx_power": 100}],
+                "online_state": {"current_version": "2.1.0.202", "latest_version": "2.1.0.202"},
+            },
+            {
+                "device_name": "HUAWEI-AX3S",
+                "mac": "BB:BB:BB:BB:BB:01",
+                "is_main": False,
+                "processes": [{"Name": "Total", "Icon": "", "CpuUsage": 4, "MemUsage": 39}],
+                "deviceinfo": {"FriendlyName": "HUAWEI WiFi AX3S", "SoftwareVersion": "3.0.0.43", "UpTime": 593350},
+                "eth_ports": [{"PortName": "1", "Status": 0, "Speed": 0}],
+                "wifi_radios": [{"band": "2.4GHz", "enable": 1, "channel": 11, "bandwidth": "20", "tx_power": 100}],
+                "online_state": {"current_version": "3.0.0.43", "latest_version": "3.0.0.99"},
+            },
+        ]
+        collector = MetricsCollector()
+        snap = collector.process_scrape(raw, now_ts=3000.0)
+        prom = snap["prometheus_text"]
+
+        self.assertIn("huawei_devices_guest_online_total 1", prom)
+        self.assertIn('huawei_wan_ipv6_status{addressing_type="DHCPv6"} 1', prom)
+        self.assertIn('huawei_mesh_node_uptime_seconds{mesh_node="HUAWEI-AX3S", role="satellite", model="HUAWEI WiFi AX3S", firmware="3.0.0.43"} 593350', prom)
+        self.assertIn('huawei_eth_port_status{mesh_node="HUAWEI WiFi AX3 Pro", role="primary", port="1"} 1', prom)
+        self.assertIn('huawei_eth_port_speed_mbps{mesh_node="HUAWEI WiFi AX3 Pro", role="primary", port="1"} 1000', prom)
+        self.assertIn('huawei_wifi_radio_channel{mesh_node="HUAWEI WiFi AX3 Pro", role="primary", band="5GHz", bandwidth="20/40/80"} 149', prom)
+        self.assertIn('huawei_wifi_radio_bandwidth_mhz{mesh_node="HUAWEI WiFi AX3 Pro", role="primary", band="5GHz"} 80', prom)
+        self.assertIn('huawei_wifi_radio_tx_power_percent{mesh_node="HUAWEI WiFi AX3 Pro", role="primary", band="5GHz"} 100.0', prom)
+        self.assertIn('huawei_router_firmware_update_available{mesh_node="HUAWEI-AX3S", role="satellite", current_version="3.0.0.43", latest_version="3.0.0.99"} 1', prom)
+
+        wan_row = next(r for r in snap["clickhouse_rows"] if r["host"] == "Wan")
+        wan_data = json.loads(wan_row["data"])
+        self.assertEqual(wan_data["wan_ipv6_up"], 1)
+        self.assertEqual(wan_data["guest_devices_online"], 1)
+        self.assertEqual(wan_data["router_resources"][1]["uptime_seconds"], 593350)
+        self.assertEqual(wan_data["router_resources"][0]["eth_ports"][0]["speed_mbps"], 1000)
+
+    def test_online_state_ttl_cache_avoids_redundant_calls(self):
+        client = HuaweiClient(host="192.168.3.1", user="admin", password="pwd", session=MagicMock())
+        client._firmware_check_interval = 600.0
+        with patch.object(
+            client,
+            "get_optional_json",
+            return_value={"CurrentVersion": "2.1.0.202", "Version": "2.1.0.202", "UpdateState": 17},
+        ) as opt_mock:
+            r1 = client._collect_cached_online_state(client, "http://192.168.3.1", now_mono=100.0)
+            r2 = client._collect_cached_online_state(client, "http://192.168.3.1", now_mono=200.0)
+            r3 = client._collect_cached_online_state(client, "http://192.168.3.1", now_mono=750.0)
+            self.assertEqual(r1["current_version"], "2.1.0.202")
+            self.assertEqual(r2["current_version"], "2.1.0.202")
+            self.assertEqual(r3["current_version"], "2.1.0.202")
+            self.assertEqual(opt_mock.call_count, 2)
 
 
 if __name__ == "__main__":

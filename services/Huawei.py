@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
@@ -123,6 +124,8 @@ class HuaweiClient:
         self._authenticated = False
         self._preferred_inverted_hmac: Optional[bool] = None
         self._node_clients: Dict[str, "HuaweiClient"] = {}
+        self._firmware_check_interval = float(os.getenv("FIRMWARE_CHECK_INTERVAL_SECONDS", "600"))
+        self._firmware_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 
     def _fetch_csrf(self) -> Tuple[str, str]:
         for path in ("/html/index.html", "/"):
@@ -269,11 +272,108 @@ class HuaweiClient:
             self._node_clients[node_url] = client
         return client
 
-    def collect_process_status(self, deviceinfo: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-        """Discover all Mesh nodes via /api/system/diagnose_crash_devlist and collect /api/system/processstatus.
+    @staticmethod
+    def _sanitize_deviceinfo(raw: Any) -> Dict[str, Any]:
+        if not isinstance(raw, dict):
+            return {}
+        return {
+            k: v
+            for k, v in raw.items()
+            if k not in ("csrf_param", "csrf_token", "SerialNumber", "uuid")
+        }
 
-        Reuses per-node SCRAM-SHA256 sessions and isolates satellite errors so a single
-        unreachable Mesh node never breaks collection for the primary router or other nodes.
+    @staticmethod
+    def _sanitize_wifi_radio(raw: Any) -> Optional[Dict[str, Any]]:
+        if not isinstance(raw, dict) or not raw:
+            return None
+        return {
+            "band": str(raw.get("X_OperatingFrequencyBand") or "").strip(),
+            "enable": raw.get("Enable"),
+            "channel": raw.get("Channel"),
+            "bandwidth": str(raw.get("Bandwidth") or raw.get("X_Wlan11NBWControl") or "").strip(),
+            "tx_power": raw.get("TransmitPower"),
+            "standard": str(raw.get("X_WlanStandard") or "").strip(),
+            "ap_nums": raw.get("ApNums"),
+        }
+
+    def _collect_cached_online_state(
+        self,
+        client: "HuaweiClient",
+        cache_key: str,
+        now_mono: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        now = time.monotonic() if now_mono is None else now_mono
+        cached = self._firmware_cache.get(cache_key)
+        if cached is not None and (now - cached[0]) < self._firmware_check_interval:
+            return cached[1]
+        raw = client.get_optional_json("/api/system/onlinestate", None)
+        if isinstance(raw, dict):
+            sanitized = {
+                "current_version": str(raw.get("CurrentVersion") or "").strip(),
+                "latest_version": str(raw.get("Version") or "").strip(),
+                "update_state": raw.get("UpdateState"),
+            }
+            self._firmware_cache[cache_key] = (now, sanitized)
+            return sanitized
+        return cached[1] if cached is not None else {}
+
+    def _collect_single_node_telemetry(
+        self,
+        client: "HuaweiClient",
+        device_name: str,
+        mac: str,
+        is_main: bool,
+        cache_key: str,
+        primary_deviceinfo: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        procs = client.get_optional_json("/api/system/processstatus", None)
+        node_devinfo = (
+            self._sanitize_deviceinfo(primary_deviceinfo)
+            if (is_main and isinstance(primary_deviceinfo, dict))
+            else self._sanitize_deviceinfo(client.get_optional_json("/api/system/deviceinfo", None))
+        )
+
+        eth_raw = client.get_optional_json("/api/ntwk/ethnegotiation", None)
+        eth_ports: List[Dict[str, Any]] = []
+        if isinstance(eth_raw, dict) and isinstance(eth_raw.get("ethintflist"), list):
+            eth_ports = [p for p in eth_raw["ethintflist"] if isinstance(p, dict)]
+
+        wifi_radios: List[Dict[str, Any]] = []
+        for radio_type in (1, 2):
+            radio_raw = client.get_optional_json(f"/api/system/diagnose_wlan_basic?type={radio_type}", None)
+            radio = self._sanitize_wifi_radio(radio_raw)
+            if radio is not None:
+                wifi_radios.append(radio)
+
+        online_state = self._collect_cached_online_state(client, cache_key)
+
+        has_any = bool(
+            (isinstance(procs, list) and procs)
+            or node_devinfo
+            or eth_ports
+            or wifi_radios
+            or online_state
+        )
+        if not has_any:
+            return None
+
+        return {
+            "device_name": device_name,
+            "mac": mac,
+            "is_main": is_main,
+            "processes": procs if isinstance(procs, list) else [],
+            "deviceinfo": node_devinfo,
+            "eth_ports": eth_ports,
+            "wifi_radios": wifi_radios,
+            "online_state": online_state,
+        }
+
+    def collect_mesh_node_telemetry(self, deviceinfo: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        """Discover all Mesh nodes via /api/system/diagnose_crash_devlist and collect per-node telemetry.
+
+        Collects CPU/memory (processstatus), uptime/firmware (deviceinfo), Ethernet ports
+        (ethnegotiation), Wi-Fi radios (diagnose_wlan_basic), and cached firmware update status
+        (onlinestate) with per-node SCRAM-SHA256 session caching and isolated failure handling.
         """
         info = deviceinfo if isinstance(deviceinfo, dict) else {}
         primary_name = (
@@ -299,45 +399,65 @@ class HuaweiClient:
                 )
 
                 if is_main:
-                    procs = self.get_optional_json("/api/system/processstatus", None)
+                    node_data = self._collect_single_node_telemetry(
+                        client=self,
+                        device_name=device_name,
+                        mac=mac,
+                        is_main=True,
+                        cache_key=self.base_url,
+                        primary_deviceinfo=info,
+                    )
                 else:
                     if not node_url:
                         continue
                     active_sat_urls.add(node_url)
                     try:
                         sat_client = self._get_node_client(node_url)
-                        procs = sat_client.get_optional_json("/api/system/processstatus", None)
+                        node_data = self._collect_single_node_telemetry(
+                            client=sat_client,
+                            device_name=device_name,
+                            mac=mac,
+                            is_main=False,
+                            cache_key=node_url,
+                        )
                     except Exception as exc:
-                        logger.warning("Failed to collect processstatus from Mesh node %s: %s", device_name, exc)
-                        procs = None
+                        logger.warning("Failed to collect telemetry from Mesh node %s: %s", device_name, exc)
+                        node_data = None
 
-                if isinstance(procs, list) and procs:
-                    results.append(
-                        {
-                            "device_name": device_name,
-                            "mac": mac,
-                            "is_main": is_main,
-                            "processes": procs,
-                        }
-                    )
+                if node_data is not None:
+                    results.append(node_data)
 
             stale_urls = [u for u in self._node_clients if u not in active_sat_urls]
             for stale_url in stale_urls:
                 del self._node_clients[stale_url]
+                self._firmware_cache.pop(stale_url, None)
 
         if not results:
-            procs = self.get_optional_json("/api/system/processstatus", None)
-            if isinstance(procs, list) and procs:
-                results.append(
-                    {
-                        "device_name": primary_name,
-                        "mac": "",
-                        "is_main": True,
-                        "processes": procs,
-                    }
-                )
+            fallback = self._collect_single_node_telemetry(
+                client=self,
+                device_name=primary_name,
+                mac="",
+                is_main=True,
+                cache_key=self.base_url,
+                primary_deviceinfo=info,
+            )
+            if fallback is not None:
+                results.append(fallback)
 
         return results
+
+    def collect_process_status(self, deviceinfo: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        """Backward-compatible wrapper returning nodes with non-empty /api/system/processstatus lists."""
+        return [
+            {
+                "device_name": n["device_name"],
+                "mac": n["mac"],
+                "is_main": n["is_main"],
+                "processes": n["processes"],
+            }
+            for n in self.collect_mesh_node_telemetry(deviceinfo=deviceinfo)
+            if n.get("processes")
+        ]
 
     def collect_all(self) -> Dict[str, Any]:
         """Collect all router and HarmonyOS Mesh+ endpoints in a single consistent round."""
@@ -358,15 +478,19 @@ class HuaweiClient:
             wandetect = {}
 
         deviceinfo_raw = self.get_optional_json("/api/system/deviceinfo", {})
-        if isinstance(deviceinfo_raw, dict):
-            deviceinfo = {
-                k: v for k, v in deviceinfo_raw.items()
-                if k not in ("csrf_param", "csrf_token")
-            }
-        else:
-            deviceinfo = {}
+        deviceinfo = self._sanitize_deviceinfo(deviceinfo_raw)
 
-        process_status = self.collect_process_status(deviceinfo=deviceinfo)
+        node_telemetry = self.collect_mesh_node_telemetry(deviceinfo=deviceinfo)
+        process_status = [
+            {
+                "device_name": n["device_name"],
+                "mac": n["mac"],
+                "is_main": n["is_main"],
+                "processes": n["processes"],
+            }
+            for n in node_telemetry
+            if n.get("processes")
+        ]
 
         return {
             "hosts": hosts,
@@ -375,6 +499,7 @@ class HuaweiClient:
             "wandetect": wandetect,
             "deviceinfo": deviceinfo,
             "process_status": process_status,
+            "node_telemetry": node_telemetry,
         }
 
 

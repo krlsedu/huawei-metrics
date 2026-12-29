@@ -149,10 +149,20 @@ For local development, the repository's root [`docker-compose.yml`](docker-compo
 | `huawei_mesh_node_clients` | Gauge | `mesh_node`, `role` | Active clients connected to each Mesh node. |
 | `huawei_devices_online_total` | Gauge | — | Total active (online) devices reported by the router. |
 | `huawei_devices_offline_total` | Gauge | — | Total inactive (offline) devices known by the router. |
-| `huawei_router_uptime_seconds` | Gauge | `model`, `firmware` | Router uptime in seconds. |
+| `huawei_devices_guest_online_total` | Gauge | — | Total active devices connected to the guest Wi-Fi network. |
+| `huawei_router_uptime_seconds` | Gauge | `model`, `firmware` | Primary router uptime in seconds. |
+| `huawei_mesh_node_uptime_seconds` | Gauge | `mesh_node`, `role`, `model`, `firmware` | Uptime in seconds for every discovered Mesh node (primary + satellites). |
 | `huawei_router_cpu_usage_percent` | Gauge | `mesh_node`, `role`, `is_main`, `subsystem` | Router CPU usage percentage (`0–100`) per discovered Mesh node and ASCII subsystem (`total`, `system`, `wifi`, `dns`, `hilink`, `smarthome`, `webservice`, `sntp`). |
 | `huawei_router_memory_usage_percent` | Gauge | `mesh_node`, `role`, `is_main`, `subsystem` | Router memory usage percentage (`0–100`) per discovered Mesh node and ASCII subsystem *(official HarmonyOS firmware exposes CPU/memory `%` only — no temperature sensors)*. |
+| `huawei_eth_port_status` | Gauge | `mesh_node`, `role`, `port` | Physical Ethernet port link status per Mesh node (`1=up`, `0=down`). |
+| `huawei_eth_port_speed_mbps` | Gauge | `mesh_node`, `role`, `port` | Negotiated Ethernet port speed in Mbps per Mesh node (`0`, `100`, `1000`). |
+| `huawei_wifi_radio_enabled` | Gauge | `mesh_node`, `role`, `band` | Wi-Fi radio state per Mesh node and band (`1=enabled`, `0=disabled`). |
+| `huawei_wifi_radio_channel` | Gauge | `mesh_node`, `role`, `band`, `bandwidth` | Active Wi-Fi channel per Mesh node and band (`2.4GHz` / `5GHz`). |
+| `huawei_wifi_radio_bandwidth_mhz` | Gauge | `mesh_node`, `role`, `band` | Maximum negotiated Wi-Fi channel width in MHz (`20`, `40`, `80`, `160`). |
+| `huawei_wifi_radio_tx_power_percent` | Gauge | `mesh_node`, `role`, `band` | Wi-Fi radio transmit power percentage (`0–100`). |
+| `huawei_router_firmware_update_available` | Gauge | `mesh_node`, `role`, `current_version`, `latest_version` | Whether a newer firmware version is available (`1=yes`, `0=no`, cached per `FIRMWARE_CHECK_INTERVAL_SECONDS`). |
 | `huawei_wan_status` | Gauge | `access_type`, `connection_type` | WAN link connectivity status (`1=connected`, `0=disconnected`). |
+| `huawei_wan_ipv6_status` | Gauge | `addressing_type` | WAN IPv6 connectivity status (`1=connected`, `0=disconnected`). |
 | `huawei_wan_uptime_seconds` | Gauge | — | WAN connection uptime in seconds. |
 | `huawei_exporter_scrape_success` | Gauge | — | Whether the last router scrape succeeded (`1=yes`, `0=no`). |
 | `huawei_exporter_last_scrape_timestamp_seconds` | Gauge | — | Unix timestamp of the last successful scrape. |
@@ -177,8 +187,8 @@ Ready-to-import, datasource-templated dashboards are available under [`grafana/`
 
 | Datasource | English | Português (Brasil) | Highlights |
 | :--- | :--- | :--- | :--- |
-| **Prometheus** | [`dashboard_huawei_prometheus_en.json`](grafana/dashboard_huawei_prometheus_en.json) | [`dashboard_huawei_prometheus_pt-BR.json`](grafana/dashboard_huawei_prometheus_pt-BR.json) | 31 panels: WAN/router status, unified top CPU & Memory (`%`) history + gauges across all Mesh nodes, Mesh node health & active clients, throughput, RSSI & PHY link rate, Top 10 & full per-device aggregated rankings, traffic by band, and Mesh roaming table. |
-| **ClickHouse** *(optional)* | [`dashboard_huawei_clickhouse_en.json`](grafana/dashboard_huawei_clickhouse_en.json) | [`dashboard_huawei_clickhouse_pt-BR.json`](grafana/dashboard_huawei_clickhouse_pt-BR.json) | 24 panels: unified top CPU & Memory (`%`) history + gauges across all Mesh nodes, historical throughput, active Mesh inventory table, RSSI history, Top 10 & full per-device aggregated rankings, traffic by band, and exact Mesh roaming transitions. |
+| **Prometheus** | [`dashboard_huawei_prometheus_en.json`](grafana/dashboard_huawei_prometheus_en.json) | [`dashboard_huawei_prometheus_pt-BR.json`](grafana/dashboard_huawei_prometheus_pt-BR.json) | 37 panels: WAN/IPv6/router status, unified top CPU & Memory (`%`) history + gauges across all Mesh nodes, Mesh node health & uptime, physical Ethernet ports (`1000/100 Mbps`), Wi-Fi radio channels/width/power, firmware status, guest clients, throughput, RSSI & PHY link rate, Top 10 & full per-device aggregated rankings, traffic by band, and Mesh roaming table. |
+| **ClickHouse** *(optional)* | [`dashboard_huawei_clickhouse_en.json`](grafana/dashboard_huawei_clickhouse_en.json) | [`dashboard_huawei_clickhouse_pt-BR.json`](grafana/dashboard_huawei_clickhouse_pt-BR.json) | 30 panels: unified top CPU & Memory (`%`) history + gauges across all Mesh nodes, Mesh uptime, IPv6/guest/firmware stats, physical Ethernet ports & Wi-Fi radio channels, historical throughput, active Mesh inventory table, RSSI history, Top 10 & full per-device aggregated rankings, traffic by band, and exact Mesh roaming transitions. |
 
 Import via **Grafana -> Dashboards -> New -> Import**, upload the JSON file, and choose your Prometheus (or ClickHouse) datasource in the top variable selector.
 
