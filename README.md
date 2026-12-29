@@ -106,7 +106,8 @@ For local development, the repository's root [`docker-compose.yml`](docker-compo
 | `HUAWEI_USER` | No | `admin` | Router admin username. |
 | `HUAWEI_PASSWORD` | Yes | — | Router admin password. |
 | `HUAWEI_TIMEOUT` | No | `10` | HTTP timeout in seconds per router request. |
-| `TIME_SLEEP` | No | `15` | Scrape interval in seconds. |
+| `TIME_SLEEP` | No | `15` | Full scrape and persistence interval in seconds. |
+| `RATE_POLL_INTERVAL_SECONDS` | No | `3` | Sub-interval lightweight poll (seconds) for high-resolution WAN & Mesh satellite `UpRate`/`DownRate` integration between full scrapes (`0` disables). |
 | `RATE_IDLE_TIMEOUT_SECONDS` | No | `65` | Time in seconds to hold the last valid LAN rate between ~30s router counter flushes before dropping to `0`. |
 | `HEALTH_MAX_AGE_SECONDS` | No | `max(TIME_SLEEP*3, 60)` | Max snapshot age in seconds before `/health` and `/prometheus-metrics` return `503`. |
 | `PORT` | No | `5000` | HTTP listen port. |

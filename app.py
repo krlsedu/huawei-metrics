@@ -119,6 +119,7 @@ class ScrapeWorker:
         clickhouse: Optional[ClickHouseDb] = None,
         interval_seconds: int = 15,
         max_backoff_seconds: int = 300,
+        rate_poll_interval_seconds: float = 0.0,
     ):
         self.client = client
         self.collector = collector
@@ -126,6 +127,7 @@ class ScrapeWorker:
         self.clickhouse = clickhouse
         self.interval_seconds = max(1, int(interval_seconds))
         self.max_backoff_seconds = max(self.interval_seconds, int(max_backoff_seconds))
+        self.rate_poll_interval_seconds = max(0.0, float(rate_poll_interval_seconds))
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
@@ -150,6 +152,21 @@ class ScrapeWorker:
             self.state.record_error(str(exc), ts=now_ts)
             return False
 
+    def run_rate_poll_once(self) -> bool:
+        """Execute a lightweight HostInfo + WAN poll to integrate sub-interval rates."""
+        now_ts = time.time()
+        try:
+            fast = self.client.collect_fast_rates()
+            self.collector.accumulate_rate_sample(
+                hosts=fast.get("hosts") or [],
+                wan=fast.get("wan"),
+                now_ts=now_ts,
+            )
+            return True
+        except Exception as exc:
+            logger.warning("Sub-interval rate poll failed (will recover on next full scrape): %s", exc)
+            return False
+
     def _compute_sleep(self, consecutive_errors: int) -> float:
         if consecutive_errors <= 0:
             return float(self.interval_seconds)
@@ -158,14 +175,34 @@ class ScrapeWorker:
 
     def _loop(self) -> None:
         errors = 0
-        logger.info("ScrapeWorker started (interval=%ss)", self.interval_seconds)
+        logger.info(
+            "ScrapeWorker started (interval=%ss, rate_poll=%ss)",
+            self.interval_seconds,
+            self.rate_poll_interval_seconds,
+        )
         while not self._stop_event.is_set():
+            cycle_start = time.monotonic()
             ok = self.run_once()
             errors = 0 if ok else (errors + 1)
             wait_seconds = self._compute_sleep(errors)
             if errors > 0:
                 logger.warning("Backoff after %d consecutive error(s): retrying in %.0fs", errors, wait_seconds)
-            self._stop_event.wait(timeout=wait_seconds)
+                self._stop_event.wait(timeout=wait_seconds)
+                continue
+
+            if 0.0 < self.rate_poll_interval_seconds < wait_seconds:
+                next_full = cycle_start + wait_seconds
+                while not self._stop_event.is_set():
+                    remaining = next_full - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    step_wait = min(self.rate_poll_interval_seconds, remaining)
+                    if self._stop_event.wait(timeout=step_wait):
+                        break
+                    if (next_full - time.monotonic()) > 0.5:
+                        self.run_rate_poll_once()
+            else:
+                self._stop_event.wait(timeout=wait_seconds)
         logger.info("ScrapeWorker stopped")
 
     def start(self) -> None:
@@ -266,6 +303,7 @@ def create_app(
 
 def main() -> None:
     interval = int(os.getenv("TIME_SLEEP", "15"))
+    rate_poll_interval = float(os.getenv("RATE_POLL_INTERVAL_SECONDS", "3"))
     port = int(os.getenv("PORT", "5000"))
     wsgi_threads = int(os.getenv("WSGI_THREADS", "8"))
     debug_mode = os.getenv("DEBUG", "0") == "1"
@@ -284,6 +322,7 @@ def main() -> None:
         state=state,
         clickhouse=clickhouse,
         interval_seconds=interval,
+        rate_poll_interval_seconds=rate_poll_interval,
     )
     worker.start()
 

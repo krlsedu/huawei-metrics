@@ -502,6 +502,18 @@ class HuaweiClient:
             "node_telemetry": node_telemetry,
         }
 
+    def collect_fast_rates(self) -> Dict[str, Any]:
+        """Lightweight poll fetching only HostInfo and active WAN for sub-interval rate integration."""
+        hosts = self.get_json("/api/system/HostInfo")
+        if not isinstance(hosts, list):
+            raise HuaweiClientError(f"Expected list from /api/system/HostInfo, got {type(hosts).__name__}")
+
+        wan = self.get_optional_json("/api/ntwk/wan?type=active", {})
+        if not isinstance(wan, dict):
+            wan = {}
+
+        return {"hosts": hosts, "wan": wan}
+
 
 # Backward-compatible alias
 Ax3Pro = HuaweiClient

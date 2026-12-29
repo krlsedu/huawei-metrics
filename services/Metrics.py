@@ -463,8 +463,21 @@ class MetricsCollector:
         # Previous readings per (device_key, direction) -> (last_val_kb, last_ts_seconds, last_rate_kbs)
         self._prev_state: Dict[Tuple[str, str], Tuple[float, float, float]] = {}
         # Dedicated monotonic state for Mesh satellite clients (integrated from live UpRate/DownRate KB/s)
-        self._sat_state: Dict[Tuple[str, str], Tuple[float, float, float]] = {}
-        self._sat_active_last_scrape: set = set()
+        # _sat_offset_kb adds monotonically onto router TxKBytes/RxKBytes so roaming primary <-> satellite
+        # keeps a single continuous counter in Prometheus without resets or 2x duplication.
+        self._sat_offset_kb: Dict[Tuple[str, str], float] = {}
+        self._sat_last_ts: Dict[Tuple[str, str], float] = {}
+        self._sat_pending_kb: Dict[Tuple[str, str], float] = {}
+        self._sat_pending_dt: Dict[Tuple[str, str], float] = {}
+        self._sat_active_last_tick: set = set()
+        # Sub-interval integration state for WAN (UpBandwidth/DownBandwidth KB/s)
+        self._wan_total_kb: Dict[Tuple[str, str], float] = {}
+        self._wan_last_ts: Dict[Tuple[str, str], float] = {}
+        self._wan_pending_kb: Dict[Tuple[str, str], float] = {}
+        self._wan_pending_dt: Dict[Tuple[str, str], float] = {}
+        # Cached topology mapping for lightweight sub-interval rate polls
+        self._last_mac_to_node: Dict[str, str] = {}
+        self._last_primary_name: str = "primary"
         self._max_rate_delta_seconds: float = max(self.idle_timeout_seconds, 120.0)
 
     def _compute_lan_counter(
@@ -494,6 +507,7 @@ class MetricsCollector:
         if value < prev_val:
             # Counter reset (router reboot or client reconnect): never emit negative delta/rate
             self._prev_state[key] = (value, now_ts, 0.0)
+            self._sat_offset_kb.pop(key, None)
             return 0.0, 0.0, value
 
         if value == prev_val:
@@ -511,6 +525,33 @@ class MetricsCollector:
         self._prev_state[key] = (value, now_ts, rate_kbs)
         return rate_kbs, interval_kb, value
 
+    def _integrate_wan_tick(
+        self,
+        device_key: str,
+        direction: str,
+        bandwidth_kbs: float,
+        now_ts: float,
+    ) -> float:
+        """Integrate a single WAN UpBandwidth/DownBandwidth (KB/s) observation into pending window."""
+        rate = max(0.0, bandwidth_kbs)
+        key = (device_key, direction)
+        prev_ts = self._wan_last_ts.get(key)
+        if prev_ts is None:
+            self._wan_total_kb.setdefault(key, 0.0)
+            self._wan_last_ts[key] = now_ts
+            return rate
+
+        delta_time = max(0.0, now_ts - prev_ts)
+        if delta_time > self._max_rate_delta_seconds:
+            delta_time = 0.0
+
+        step_kb = rate * delta_time
+        self._wan_pending_kb[key] = self._wan_pending_kb.get(key, 0.0) + step_kb
+        self._wan_pending_dt[key] = self._wan_pending_dt.get(key, 0.0) + delta_time
+        self._wan_total_kb[key] = self._wan_total_kb.get(key, 0.0) + step_kb
+        self._wan_last_ts[key] = now_ts
+        return rate
+
     def _compute_wan_bandwidth(
         self,
         device_key: str,
@@ -518,58 +559,94 @@ class MetricsCollector:
         bandwidth_kbs: float,
         now_ts: float,
     ) -> Tuple[float, float, float]:
-        """Compute (rate_kbs, interval_kb, total_kb) for WAN instant bandwidth."""
-        rate_kbs = max(0.0, bandwidth_kbs)
+        """Compute (rate_kbs, interval_kb, total_kb) for WAN instant bandwidth, draining any sub-polls."""
+        rate = self._integrate_wan_tick(device_key, direction, bandwidth_kbs, now_ts)
         key = (device_key, direction)
-        prev = self._prev_state.get(key)
+        interval_kb = self._wan_pending_kb.pop(key, 0.0)
+        window_dt = self._wan_pending_dt.pop(key, 0.0)
+        avg_rate = (interval_kb / window_dt) if window_dt > 0 else rate
+        total_kb = self._wan_total_kb.get(key, 0.0)
+        return avg_rate, interval_kb, total_kb
 
-        if prev is None:
-            interval_kb = 0.0
-            total_kb = 0.0
-        else:
-            prev_total, prev_ts, _ = prev
-            delta_time = max(0.0, now_ts - prev_ts)
-            interval_kb = rate_kbs * delta_time
-            total_kb = prev_total + interval_kb
+    def _integrate_satellite_tick(
+        self,
+        device_key: str,
+        direction: str,
+        rate_kbs: float,
+        now_ts: float,
+    ) -> float:
+        """Integrate a single Mesh satellite UpRate/DownRate (KB/s) observation into pending window."""
+        rate = max(0.0, rate_kbs)
+        key = (device_key, direction)
+        prev_ts = self._sat_last_ts.get(key)
 
-        self._prev_state[key] = (total_kb, now_ts, rate_kbs)
-        return rate_kbs, interval_kb, total_kb
+        if prev_ts is None or key not in self._sat_active_last_tick:
+            # First observation or returned to satellite after disconnecting/roaming to primary:
+            # anchor timestamp without multiplying by offline gap.
+            self._sat_offset_kb.setdefault(key, 0.0)
+            self._sat_last_ts[key] = now_ts
+            return rate
+
+        delta_time = max(0.0, now_ts - prev_ts)
+        if delta_time > self._max_rate_delta_seconds:
+            delta_time = 0.0
+
+        step_kb = rate * delta_time
+        self._sat_pending_kb[key] = self._sat_pending_kb.get(key, 0.0) + step_kb
+        self._sat_pending_dt[key] = self._sat_pending_dt.get(key, 0.0) + delta_time
+        self._sat_offset_kb[key] = self._sat_offset_kb.get(key, 0.0) + step_kb
+        self._sat_last_ts[key] = now_ts
+        return rate
 
     def _compute_satellite_rate(
         self,
         device_key: str,
         direction: str,
         rate_kbs: float,
+        raw_kb: float,
         now_ts: float,
     ) -> Tuple[float, float, float]:
-        """Compute (rate_kbs, interval_kb, total_kb) from live UpRate/DownRate (KB/s) on Mesh satellites.
+        """Compute (rate_kbs, interval_kb, total_kb) for a Mesh satellite client, draining sub-polls.
 
-        On Huawei HarmonyOS Mesh+, `/api/system/HostInfo` freezes cumulative TxKBytes/RxKBytes
-        for clients connected to satellite nodes while still reporting live WAN UpRate/DownRate
-        in KB/s. Integrating the live rate preserves accurate satellite throughput and totals,
-        keeping a monotonic per-device accumulator across roaming/reconnects without gap spikes.
+        `total_kb` adds the monotonic satellite accumulator onto the router's frozen `TxKBytes`/`RxKBytes`
+        base so the device maintains one continuous counter across primary <-> satellite roaming.
         """
-        rate = max(0.0, rate_kbs)
+        rate = self._integrate_satellite_tick(device_key, direction, rate_kbs, now_ts)
         key = (device_key, direction)
-        prev = self._sat_state.get(key)
+        interval_kb = self._sat_pending_kb.pop(key, 0.0)
+        window_dt = self._sat_pending_dt.pop(key, 0.0)
+        avg_rate = (interval_kb / window_dt) if window_dt > 0 else rate
+        total_kb = max(0.0, raw_kb) + self._sat_offset_kb.get(key, 0.0)
+        return avg_rate, interval_kb, total_kb
 
-        if prev is None:
-            self._sat_state[key] = (0.0, now_ts, rate)
-            return rate, 0.0, 0.0
+    def accumulate_rate_sample(
+        self,
+        hosts: List[Dict[str, Any]],
+        wan: Optional[Dict[str, Any]] = None,
+        now_ts: Optional[float] = None,
+    ) -> None:
+        """Integrate a lightweight sub-interval rate sample (satellite clients + WAN) between full scrapes."""
+        ts = float(now_ts if now_ts is not None else time.time())
+        active_sat_keys = set()
 
-        prev_total, prev_ts, _ = prev
-        if key not in self._sat_active_last_scrape:
-            self._sat_state[key] = (prev_total, now_ts, rate)
-            return rate, 0.0, prev_total
+        if self._last_mac_to_node:
+            for item in hosts or []:
+                if item.get("Active") is not True or bool(item.get("IsSlave")):
+                    continue
+                mac = str(item.get("MACAddress") or "").strip().upper()
+                mesh_node = self._last_mac_to_node.get(mac, self._last_primary_name)
+                if mesh_node == self._last_primary_name:
+                    continue
+                _, device_key = resolve_host_name(item)
+                self._integrate_satellite_tick(device_key, "tx", _safe_float(item.get("UpRate"), 0.0), ts)
+                self._integrate_satellite_tick(device_key, "rx", _safe_float(item.get("DownRate"), 0.0), ts)
+                active_sat_keys.add((device_key, "tx"))
+                active_sat_keys.add((device_key, "rx"))
+            self._sat_active_last_tick = active_sat_keys
 
-        delta_time = max(0.0, now_ts - prev_ts)
-        if delta_time > self._max_rate_delta_seconds:
-            delta_time = 0.0
-
-        interval_kb = rate * delta_time
-        total_kb = prev_total + interval_kb
-        self._sat_state[key] = (total_kb, now_ts, rate)
-        return rate, interval_kb, total_kb
+        if isinstance(wan, dict) and wan:
+            self._integrate_wan_tick("wan_port_internet", "tx", _safe_float(wan.get("UpBandwidth"), 0.0), ts)
+            self._integrate_wan_tick("wan_port_internet", "rx", _safe_float(wan.get("DownBandwidth"), 0.0), ts)
 
     def process_scrape(
         self,
@@ -595,6 +672,8 @@ class MetricsCollector:
         )
 
         mac_to_node, mesh_nodes = parse_mesh_topology(topology, hosts, primary_name=primary_name)
+        self._last_mac_to_node = mac_to_node
+        self._last_primary_name = primary_name
         node_telemetry_raw = raw_data.get("node_telemetry") or raw_data.get("process_status") or []
         process_records, router_resources = parse_process_status(node_telemetry_raw)
         telemetry_extra = parse_node_telemetry(raw_data.get("node_telemetry") or [])
@@ -668,19 +747,21 @@ class MetricsCollector:
 
             is_slave = bool(item.get("IsSlave"))
             is_satellite_client = (mesh_node != primary_name) and not is_slave
+            tx_kb = _safe_float(item.get("TxKBytes"), 0.0)
+            rx_kb = _safe_float(item.get("RxKBytes"), 0.0)
 
             if is_satellite_client:
                 up_kbs = _safe_float(item.get("UpRate"), 0.0)
                 down_kbs = _safe_float(item.get("DownRate"), 0.0)
-                tx_rate, tx_count, tx_sum = self._compute_satellite_rate(device_key, "tx", up_kbs, ts)
-                rx_rate, rx_count, rx_sum = self._compute_satellite_rate(device_key, "rx", down_kbs, ts)
+                tx_rate, tx_count, tx_sum = self._compute_satellite_rate(device_key, "tx", up_kbs, tx_kb, ts)
+                rx_rate, rx_count, rx_sum = self._compute_satellite_rate(device_key, "rx", down_kbs, rx_kb, ts)
                 active_sat_keys.add((device_key, "tx"))
                 active_sat_keys.add((device_key, "rx"))
             else:
-                tx_kb = _safe_float(item.get("TxKBytes"), 0.0)
-                rx_kb = _safe_float(item.get("RxKBytes"), 0.0)
-                tx_rate, tx_count, tx_sum = self._compute_lan_counter(device_key, "tx", tx_kb, ts)
-                rx_rate, rx_count, rx_sum = self._compute_lan_counter(device_key, "rx", rx_kb, ts)
+                tx_rate, tx_count, raw_tx_sum = self._compute_lan_counter(device_key, "tx", tx_kb, ts)
+                rx_rate, rx_count, raw_rx_sum = self._compute_lan_counter(device_key, "rx", rx_kb, ts)
+                tx_sum = raw_tx_sum + self._sat_offset_kb.get((device_key, "tx"), 0.0)
+                rx_sum = raw_rx_sum + self._sat_offset_kb.get((device_key, "rx"), 0.0)
                 active_keys.add((device_key, "tx"))
                 active_keys.add((device_key, "rx"))
 
@@ -746,7 +827,7 @@ class MetricsCollector:
         stale_keys = [k for k in self._prev_state if k not in active_keys]
         for k in stale_keys:
             del self._prev_state[k]
-        self._sat_active_last_scrape = active_sat_keys
+        self._sat_active_last_tick = active_sat_keys
 
         # Ensure Prometheus label uniqueness if two distinct active devices share (host, mesh_node, interface)
         seen_label_combos: Dict[Tuple[str, str, str], int] = {}

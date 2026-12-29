@@ -757,7 +757,7 @@ class TestExtendedNodeTelemetryTask231(unittest.TestCase):
         def _cam(snap):
             return next(r["data"] for r in snap["json_metrics"] if r["host"] == "OutdoorCam")
 
-        # Tick 1 (t=1000): immediate rate in Kbps, interval=0, total=0
+        # Tick 1 (t=1000): immediate rate in Kbps, interval=0, continuous base anchored at frozen TxKBytes/RxKBytes
         s1 = collector.process_scrape(_raw(220, 3), now_ts=1000.0, now_dt=dt)
         c1 = _cam(s1)
         self.assertEqual(c1["mesh_node"], "HUAWEI-AX3S")
@@ -765,18 +765,18 @@ class TestExtendedNodeTelemetryTask231(unittest.TestCase):
         self.assertAlmostEqual(c1["rx_rate_kbps"], 24.0)
         self.assertEqual(c1["tx_interval_traffic_kb"], 0.0)
         self.assertEqual(c1["rx_interval_traffic_kb"], 0.0)
-        self.assertEqual(c1["tx_total_accumulated_kb"], 0.0)
-        self.assertEqual(c1["rx_total_accumulated_kb"], 0.0)
+        self.assertAlmostEqual(c1["tx_total_accumulated_kb"], 4347528.0)
+        self.assertAlmostEqual(c1["rx_total_accumulated_kb"], 266404.0)
 
-        # Tick 2 (t=1015, +15s): integrates 220*15=3300 KB tx and 3*15=45 KB rx
+        # Tick 2 (t=1015, +15s): integrates 220*15=3300 KB tx and 3*15=45 KB rx onto continuous base
         s2 = collector.process_scrape(_raw(220, 3), now_ts=1015.0, now_dt=dt)
         c2 = _cam(s2)
         self.assertAlmostEqual(c2["tx_rate_kbps"], 1760.0)
         self.assertAlmostEqual(c2["rx_rate_kbps"], 24.0)
         self.assertAlmostEqual(c2["tx_interval_traffic_kb"], 3300.0)
         self.assertAlmostEqual(c2["rx_interval_traffic_kb"], 45.0)
-        self.assertAlmostEqual(c2["tx_total_accumulated_kb"], 3300.0)
-        self.assertAlmostEqual(c2["rx_total_accumulated_kb"], 45.0)
+        self.assertAlmostEqual(c2["tx_total_accumulated_kb"], 4347528.0 + 3300.0)
+        self.assertAlmostEqual(c2["rx_total_accumulated_kb"], 266404.0 + 45.0)
 
         # Satellite node itself (IsSlave=True) stays at 0 (no double-counting children)
         sat_node = next(r["data"] for r in s2["json_metrics"] if r["host"] == "HUAWEI-AX3S")
@@ -788,18 +788,17 @@ class TestExtendedNodeTelemetryTask231(unittest.TestCase):
         c3 = _cam(s3)
         self.assertEqual(c3["tx_rate_kbps"], 0.0)
         self.assertEqual(c3["tx_interval_traffic_kb"], 0.0)
-        self.assertAlmostEqual(c3["tx_total_accumulated_kb"], 3300.0)
-        self.assertAlmostEqual(c3["rx_total_accumulated_kb"], 45.0)
+        self.assertAlmostEqual(c3["tx_total_accumulated_kb"], 4347528.0 + 3300.0)
+        self.assertAlmostEqual(c3["rx_total_accumulated_kb"], 266404.0 + 45.0)
 
     def test_satellite_roaming_primary_and_back_no_spikes(self):
-        """Roaming primary -> satellite -> primary -> satellite must not produce phantom spikes or counter resets."""
+        """Roaming primary -> satellite -> primary -> satellite keeps one continuous counter without spikes."""
         collector = MetricsCollector()
         dt = datetime.datetime(2026, 12, 29, 19, 30, 0, tzinfo=datetime.timezone.utc)
 
         def _make_roam(on_satellite: bool, tx_kb: str, up_rate: int):
             raw = _make_sample_raw_data()
             if not on_satellite:
-                # Move CC:CC:CC:CC:CC:01 from satellite to primary in topology
                 raw["topology"][1]["ConnectedDevices"] = []
                 raw["topology"].append(
                     {"MACAddress": "CC:CC:CC:CC:CC:01", "Active": True, "HiLinkType": "None", "ConnectedDevices": []}
@@ -819,39 +818,42 @@ class TestExtendedNodeTelemetryTask231(unittest.TestCase):
         p2 = _cam(collector.process_scrape(_make_roam(False, "1300", 0), now_ts=1030.0, now_dt=dt))
         self.assertAlmostEqual(p2["tx_rate_kbps"], 80.0)
         self.assertAlmostEqual(p2["tx_interval_traffic_kb"], 300.0)
+        self.assertAlmostEqual(p2["tx_total_accumulated_kb"], 1300.0)
 
         # Roam to satellite: TxKBytes frozen at 1300, UpRate=100 KB/s (800 Kbps)
         sat1 = _cam(collector.process_scrape(_make_roam(True, "1300", 100), now_ts=1045.0, now_dt=dt))
         self.assertAlmostEqual(sat1["tx_rate_kbps"], 800.0)
         self.assertEqual(sat1["tx_interval_traffic_kb"], 0.0)
-        self.assertEqual(sat1["tx_total_accumulated_kb"], 0.0)
+        self.assertAlmostEqual(sat1["tx_total_accumulated_kb"], 1300.0)
 
         sat2 = _cam(collector.process_scrape(_make_roam(True, "1300", 100), now_ts=1060.0, now_dt=dt))
         self.assertAlmostEqual(sat2["tx_interval_traffic_kb"], 1500.0)
-        self.assertAlmostEqual(sat2["tx_total_accumulated_kb"], 1500.0)
+        self.assertAlmostEqual(sat2["tx_total_accumulated_kb"], 2800.0)
 
-        # Roam back to primary: clean baseline without bogus delta
+        # Roam back to primary: continuous counter preserves +1500 KB satellite offset without drop
         back1 = _cam(collector.process_scrape(_make_roam(False, "1300", 0), now_ts=1075.0, now_dt=dt))
         self.assertEqual(back1["tx_interval_traffic_kb"], 0.0)
+        self.assertAlmostEqual(back1["tx_total_accumulated_kb"], 2800.0)
         back2 = _cam(collector.process_scrape(_make_roam(False, "1450", 0), now_ts=1090.0, now_dt=dt))
         self.assertAlmostEqual(back2["tx_interval_traffic_kb"], 150.0)
         self.assertAlmostEqual(back2["tx_rate_kbps"], 80.0)
+        self.assertAlmostEqual(back2["tx_total_accumulated_kb"], 2950.0)
 
-        # Roam back to satellite 1 hour later: monotonic total preserved at 1500.0, interval=0 (no 3600s spike!)
+        # Roam back to satellite 1 hour later: continuous total preserved at 2950.0, interval=0 (no 3600s spike!)
         sat3 = _cam(collector.process_scrape(_make_roam(True, "1450", 50), now_ts=4690.0, now_dt=dt))
         self.assertAlmostEqual(sat3["tx_rate_kbps"], 400.0)
         self.assertEqual(sat3["tx_interval_traffic_kb"], 0.0)
-        self.assertAlmostEqual(sat3["tx_total_accumulated_kb"], 1500.0)
+        self.assertAlmostEqual(sat3["tx_total_accumulated_kb"], 2950.0)
 
         sat4 = _cam(collector.process_scrape(_make_roam(True, "1450", 50), now_ts=4705.0, now_dt=dt))
         self.assertAlmostEqual(sat4["tx_interval_traffic_kb"], 750.0)
-        self.assertAlmostEqual(sat4["tx_total_accumulated_kb"], 2250.0)
+        self.assertAlmostEqual(sat4["tx_total_accumulated_kb"], 3700.0)
 
     def test_satellite_gap_beyond_max_delta_does_not_spike(self):
         collector = MetricsCollector(idle_timeout_seconds=65.0)
         dt = datetime.datetime(2026, 12, 29, 19, 30, 0, tzinfo=datetime.timezone.utc)
 
-        raw = _make_sample_raw_data()
+        raw = _make_sample_raw_data(tx_sat="500", rx_sat="800")
         cam = next(h for h in raw["hosts"] if h["ID"] == "host-sat-cam")
         cam["UpRate"] = 100
         cam["DownRate"] = 20
@@ -859,14 +861,64 @@ class TestExtendedNodeTelemetryTask231(unittest.TestCase):
         collector.process_scrape(raw, now_ts=1000.0, now_dt=dt)
         s2 = collector.process_scrape(raw, now_ts=1015.0, now_dt=dt)
         c2 = next(r["data"] for r in s2["json_metrics"] if r["host"] == "OutdoorCam")
-        self.assertAlmostEqual(c2["tx_total_accumulated_kb"], 1500.0)
+        self.assertAlmostEqual(c2["tx_total_accumulated_kb"], 2000.0)
 
         # 300s scraper outage (> max_rate_delta_seconds=120s): rate emitted, interval=0, no 30,000 KB spike
         s3 = collector.process_scrape(raw, now_ts=1315.0, now_dt=dt)
         c3 = next(r["data"] for r in s3["json_metrics"] if r["host"] == "OutdoorCam")
         self.assertAlmostEqual(c3["tx_rate_kbps"], 800.0)
         self.assertEqual(c3["tx_interval_traffic_kb"], 0.0)
-        self.assertAlmostEqual(c3["tx_total_accumulated_kb"], 1500.0)
+        self.assertAlmostEqual(c3["tx_total_accumulated_kb"], 2000.0)
+
+    def test_subinterval_rate_polling_captures_short_bursts_accurately(self):
+        """3s sub-polls between 15s full scrapes capture short bursts without missing or over-projecting them."""
+        collector = MetricsCollector()
+        dt = datetime.datetime(2026, 12, 29, 20, 0, 0, tzinfo=datetime.timezone.utc)
+
+        def _make_tick(sat_up, sat_dn, wan_up, wan_dn):
+            raw = _make_sample_raw_data(tx_sat="1000", rx_sat="2000")
+            cam = next(h for h in raw["hosts"] if h["ID"] == "host-sat-cam")
+            cam["UpRate"] = sat_up
+            cam["DownRate"] = sat_dn
+            raw["wan"]["UpBandwidth"] = wan_up
+            raw["wan"]["DownBandwidth"] = wan_dn
+            return raw
+
+        # Full scrape at t=1000 (quiet)
+        collector.process_scrape(_make_tick(0, 0, 0, 0), now_ts=1000.0, now_dt=dt)
+
+        # Sub-polls every 3s: a single 3s burst at t=1003 (300 KB/s sat upload, 1000 KB/s WAN download), then idle
+        collector.accumulate_rate_sample(**{"hosts": _make_tick(300, 0, 0, 1000)["hosts"], "wan": _make_tick(300, 0, 0, 1000)["wan"], "now_ts": 1003.0})
+        collector.accumulate_rate_sample(**{"hosts": _make_tick(0, 0, 0, 0)["hosts"], "wan": _make_tick(0, 0, 0, 0)["wan"], "now_ts": 1006.0})
+        collector.accumulate_rate_sample(**{"hosts": _make_tick(0, 0, 0, 0)["hosts"], "wan": _make_tick(0, 0, 0, 0)["wan"], "now_ts": 1009.0})
+        collector.accumulate_rate_sample(**{"hosts": _make_tick(0, 0, 0, 0)["hosts"], "wan": _make_tick(0, 0, 0, 0)["wan"], "now_ts": 1012.0})
+
+        # Full scrape at t=1015 (idle at t=1015, yet the 3s burst at t=1003 is fully preserved!)
+        snap = collector.process_scrape(_make_tick(0, 0, 0, 0), now_ts=1015.0, now_dt=dt)
+        cam = next(r["data"] for r in snap["json_metrics"] if r["host"] == "OutdoorCam")
+        wan = next(r["data"] for r in snap["json_metrics"] if r["host"] == "Wan")
+
+        # 300 KB/s * 3s = 900 KB exact (avg over 15s = 60 KB/s = 480 Kbps)
+        self.assertAlmostEqual(cam["tx_interval_traffic_kb"], 900.0)
+        self.assertAlmostEqual(cam["tx_rate_kbps"], 480.0)
+        self.assertAlmostEqual(cam["tx_total_accumulated_kb"], 1900.0)
+
+        # WAN: 1000 KB/s * 3s = 3000 KB exact (avg over 15s = 200 KB/s = 1600 Kbps)
+        self.assertAlmostEqual(wan["rx_interval_traffic_kb"], 3000.0)
+        self.assertAlmostEqual(wan["rx_rate_kbps"], 1600.0)
+        self.assertAlmostEqual(wan["rx_total_accumulated_kb"], 3000.0)
+
+        # ScrapeWorker.run_rate_poll_once isolates errors without breaking state
+        fake_client = MagicMock()
+        fake_client.collect_fast_rates.side_effect = RuntimeError("transient timeout")
+        worker = ScrapeWorker(
+            client=fake_client,
+            collector=collector,
+            state=MetricsState(),
+            interval_seconds=15,
+            rate_poll_interval_seconds=3.0,
+        )
+        self.assertFalse(worker.run_rate_poll_once())
 
 
 if __name__ == "__main__":

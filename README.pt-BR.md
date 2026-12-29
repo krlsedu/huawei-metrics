@@ -106,7 +106,8 @@ Para desenvolvimento local, o [`docker-compose.yml`](docker-compose.yml) na raiz
 | `HUAWEI_USER` | Não | `admin` | Usuário administrador do roteador. |
 | `HUAWEI_PASSWORD` | Sim | — | Senha administradora do roteador. |
 | `HUAWEI_TIMEOUT` | Não | `10` | Timeout HTTP em segundos por requisição ao roteador. |
-| `TIME_SLEEP` | Não | `15` | Intervalo de coleta (*scrape*) em segundos. |
+| `TIME_SLEEP` | Não | `15` | Intervalo de coleta completa e persistência (*scrape*) em segundos. |
+| `RATE_POLL_INTERVAL_SECONDS` | Não | `3` | Sub-coleta leve (em segundos) entre scrapes completos para integrar `UpRate`/`DownRate` de satélites Mesh e WAN em alta resolução (`0` desativa). |
 | `RATE_IDLE_TIMEOUT_SECONDS` | Não | `65` | Tempo em segundos para segurar a última taxa LAN válida entre os ciclos de ~30s do roteador antes de zerar. |
 | `HEALTH_MAX_AGE_SECONDS` | Não | `max(TIME_SLEEP*3, 60)` | Idade máxima do snapshot em segundos antes de `/health` e `/prometheus-metrics` retornarem `503`. |
 | `PORT` | Não | `5000` | Porta HTTP de escuta. |
