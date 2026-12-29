@@ -1,10 +1,10 @@
-Release Notes - v26.53.003
+Release Notes - v26.53.004
 
-Abaixo estão as notas de atualização para a versão v26.53.003. Esta versão introduz a expansão da capacidade de telemetria e monitoramento de dispositivos Huawei, implementando a coleta detalhada do estado de portas Ethernet, parâmetros de rádios e tempo de atividade (uptime). Além dos coletores e métricas atualizados, foram disponibilizados dashboards analíticos completos para Grafana com suporte a Prometheus e ClickHouse em múltiplos idiomas, acompanhados da atualização de testes e documentação do ambiente.
+Abaixo estão as notas de atualização para a versão v26.53.004. Esta versão introduz o suporte à coleta e monitoramento de tráfego de satélites em redes Mesh para roteadores Huawei, expandindo a capacidade de telemetria do sistema. Com a integração de novas métricas no Prometheus e a disponibilização de painéis dedicados no Grafana, a operação passa a ter visibilidade granular do consumo e fluxo de dados em nós secundários da topologia.
 
 ## 🚀 Features
-* **Monitoramento Huawei / Coleta de Métricas:** Implementação da extração e processamento de novas métricas operacionais para equipamentos Huawei, englobando o status e tráfego de portas Ethernet, métricas de interfaces de rádio e telemetria de uptime do sistema. A motivação técnica foi suprir a demanda de observabilidade detalhada (CSCTRACKER-231) para garantir visibilidade da integridade física e de enlace dos dispositivos em tempo real. Como impacto prático, o sistema passa a fornecer séries temporais enriquecidas expostas via Prometheus e armazenadas no ClickHouse, acompanhadas de suítes de dashboards dedicados no Grafana (em inglês e português) e cobertura de testes automatizados para validação da integridade dos dados coletados (`services/Huawei.py`).
-  * *Commit: `0d9d6e3` | Autor: @krlsedu*
+* **Métricas Mesh / Monitoramento Huawei:** Implementada a funcionalidade de coleta e exportação de métricas de tráfego de dados (bytes trafegados e pacotes) provenientes de satélites Mesh em equipamentos Huawei. A motivação técnica foi suprir a falta de observabilidade do volume de dados roteado por nós secundários, permitindo que a camada de monitoramento consolide informações completas da topologia distribuída. Como impacto prático, foram atualizados os dashboards no Grafana (versões PT-BR e EN) com painéis dedicados ao tráfego Mesh, ampliados os testes unitários cobrindo cenários de parsing dessas métricas e atualizadas as documentações de referência para facilitar a homologação e operação (`services/Metrics.py`).
+  * *Commit: `4620e76` | Autor: @krlsedu*
 
 ## 🐛 Fixes
 *(Nenhuma alteração desta categoria nesta versão)*
