@@ -982,6 +982,46 @@ class TestExtendedNodeTelemetryTask231(unittest.TestCase):
         self.assertAlmostEqual(ch_data["wan_rx_interval_traffic_kb"], 300.0)
         self.assertEqual(ch_data["wan_tx_interval_traffic_kb"], 0.0)
 
+    def test_uint32_wraparound_rate_spikes_are_discarded_per_tick(self):
+        """Regression test for Task #234: Huawei firmware uint32 wraparound (~2,097,152 KB/s = 16.77 Gbps) is discarded."""
+        collector = MetricsCollector(max_valid_rate_mbps=1000.0)
+        dt = datetime.datetime(2026, 12, 30, 9, 30, 0, tzinfo=datetime.timezone.utc)
+
+        def _make_tick(wan_up, wan_dn, sat_up=0):
+            raw = _make_sample_raw_data(tx_sat="1000", rx_sat="2000")
+            raw["wan"]["UpBandwidth"] = wan_up
+            raw["wan"]["DownBandwidth"] = wan_dn
+            cam = next(h for h in raw["hosts"] if h["ID"] == "host-sat-cam")
+            cam["UpRate"] = sat_up
+            cam["DownRate"] = 0
+            return raw
+
+        collector.process_scrape(_make_tick(100, 200, 50), now_ts=1000.0, now_dt=dt)
+        # Sub-poll 1 (+3s): normal traffic (100 KB/s WAN up, 200 KB/s WAN down, 50 KB/s sat up)
+        t1 = _make_tick(100, 200, 50)
+        collector.accumulate_rate_sample(hosts=t1["hosts"], wan=t1["wan"], now_ts=1003.0)
+        # Sub-poll 2 (+6s): firmware uint32 wraparound spike (~2,097,152 KB/s = 16.77 Gbps!) -> MUST be discarded!
+        t2 = _make_tick(2097152, 2097152, 2097152)
+        collector.accumulate_rate_sample(hosts=t2["hosts"], wan=t2["wan"], now_ts=1006.0)
+        # Sub-polls 3..4 (+9s, +12s): normal traffic resumes
+        t3 = _make_tick(100, 200, 50)
+        collector.accumulate_rate_sample(hosts=t3["hosts"], wan=t3["wan"], now_ts=1009.0)
+        collector.accumulate_rate_sample(hosts=t3["hosts"], wan=t3["wan"], now_ts=1012.0)
+
+        snap = collector.process_scrape(_make_tick(100, 200, 50), now_ts=1015.0, now_dt=dt)
+        wan = next(r["data"] for r in snap["json_metrics"] if r["host"] == "Wan")
+        cam = next(r["data"] for r in snap["json_metrics"] if r["host"] == "OutdoorCam")
+
+        # Only the 4 valid 3s ticks (12s total) contributed: 100*12=1200 KB up, 200*12=2400 KB down (NO +6.7 GiB spike!)
+        self.assertAlmostEqual(wan["tx_interval_traffic_kb"], 1200.0)
+        self.assertAlmostEqual(wan["rx_interval_traffic_kb"], 2400.0)
+        self.assertLess(wan["tx_rate_kbps"], 1000.0)  # 1200/15*8 = 640 Kbps, NOT 3.77 Gbps!
+        self.assertAlmostEqual(wan["tx_total_accumulated_kb"], 1200.0)
+
+        # Satellite and uniform client-WAN metrics also discarded the wraparound tick
+        self.assertAlmostEqual(cam["tx_interval_traffic_kb"], 600.0)
+        self.assertAlmostEqual(cam["wan_tx_interval_traffic_kb"], 600.0)
+
 
 if __name__ == "__main__":
     unittest.main()

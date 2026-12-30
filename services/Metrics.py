@@ -1,11 +1,13 @@
 import datetime
 import json
+import logging
 import math
 import os
 import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+logger = logging.getLogger(__name__)
 _ASCII_SUBSYSTEM_RE = re.compile(r"[^a-z0-9_-]+")
 
 
@@ -453,13 +455,25 @@ def parse_node_telemetry(nodes_raw: List[Dict[str, Any]]) -> Dict[str, Any]:
 class MetricsCollector:
     """Stateful, counter-reset-safe metrics processor for Prometheus and ClickHouse."""
 
-    def __init__(self, metric_name: str = "network_traffic", idle_timeout_seconds: Optional[float] = None):
+    def __init__(
+        self,
+        metric_name: str = "network_traffic",
+        idle_timeout_seconds: Optional[float] = None,
+        max_valid_rate_mbps: Optional[float] = None,
+    ):
         self.metric_name = metric_name
         self.idle_timeout_seconds = float(
             idle_timeout_seconds
             if idle_timeout_seconds is not None
             else os.getenv("RATE_IDLE_TIMEOUT_SECONDS", "65")
         )
+        max_mbps = float(
+            max_valid_rate_mbps
+            if max_valid_rate_mbps is not None
+            else os.getenv("MAX_VALID_RATE_MBPS", "1000")
+        )
+        # Convert Mbps physical ceiling to KB/s (1 Mbps = 125 KB/s); <= 0 disables sanity cap
+        self._max_valid_rate_kbs: float = (max_mbps * 125.0) if max_mbps > 0 else 0.0
         # Previous readings per (device_key, direction) -> (last_val_kb, last_ts_seconds, last_rate_kbs)
         self._prev_state: Dict[Tuple[str, str], Tuple[float, float, float]] = {}
         # Dedicated monotonic state for Mesh satellite clients (integrated from live UpRate/DownRate KB/s)
@@ -531,6 +545,22 @@ class MetricsCollector:
         self._prev_state[key] = (value, now_ts, rate_kbs)
         return rate_kbs, interval_kb, value
 
+    def _sanitize_instant_rate_kbs(self, rate_kbs: float, source: str, device_key: str, direction: str) -> float:
+        """Discard physically impossible instant rates caused by Huawei firmware uint32 counter wraparound."""
+        rate = max(0.0, rate_kbs)
+        if self._max_valid_rate_kbs > 0 and rate > self._max_valid_rate_kbs:
+            logger.warning(
+                "Ignoring implausible %s %s rate for %s: %.1f KB/s (%.1f Mbps > ceiling %.1f Mbps; likely firmware uint32 wraparound)",
+                source,
+                direction,
+                device_key,
+                rate,
+                (rate * 8.0) / 1000.0,
+                (self._max_valid_rate_kbs * 8.0) / 1000.0,
+            )
+            return 0.0
+        return rate
+
     def _integrate_wan_tick(
         self,
         device_key: str,
@@ -539,7 +569,7 @@ class MetricsCollector:
         now_ts: float,
     ) -> float:
         """Integrate a single WAN UpBandwidth/DownBandwidth (KB/s) observation into pending window."""
-        rate = max(0.0, bandwidth_kbs)
+        rate = self._sanitize_instant_rate_kbs(bandwidth_kbs, "WAN", device_key, direction)
         key = (device_key, direction)
         prev_ts = self._wan_last_ts.get(key)
         if prev_ts is None:
@@ -582,7 +612,7 @@ class MetricsCollector:
         now_ts: float,
     ) -> float:
         """Integrate a single Mesh satellite UpRate/DownRate (KB/s) observation into pending window."""
-        rate = max(0.0, rate_kbs)
+        rate = self._sanitize_instant_rate_kbs(rate_kbs, "satellite", device_key, direction)
         key = (device_key, direction)
         prev_ts = self._sat_last_ts.get(key)
 
@@ -633,7 +663,7 @@ class MetricsCollector:
         now_ts: float,
     ) -> float:
         """Integrate a single per-client WAN UpRate/DownRate (KB/s) observation (all Mesh nodes)."""
-        rate = max(0.0, rate_kbs)
+        rate = self._sanitize_instant_rate_kbs(rate_kbs, "client-WAN", device_key, direction)
         key = (device_key, direction)
         prev_ts = self._cwan_last_ts.get(key)
 
