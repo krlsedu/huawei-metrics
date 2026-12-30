@@ -2520,6 +2520,426 @@
       ],
       "title": "Wi-Fi Radios — Channel, Width & Power",
       "type": "table"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 87
+      },
+      "id": 31,
+      "panels": [],
+      "title": "Internet Traffic per Device (WAN Only — No Local LAN)",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 88
+      },
+      "id": 32,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Total"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n  host AS Host,\n  sum(JSONExtractFloat(data, 'wan_rx_interval_traffic_kb')) * 1024 AS Total\nFROM network_metrics\nWHERE $__timeFilter(timestamp)\n  AND host != 'Wan'\n  AND host NOT LIKE 'Desconhecido%'\n  AND host NOT LIKE 'Unknown_%'\nGROUP BY host\nORDER BY Total DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Internet Download by Device (WAN Only)",
+      "type": "table",
+      "description": "Internet-only (WAN) traffic volume excluding local LAN-to-LAN traffic, integrated from UpRate/DownRate (3s sub-polling) uniformly across all Mesh nodes."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 88
+      },
+      "id": 33,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Total"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n  host AS Host,\n  sum(JSONExtractFloat(data, 'wan_tx_interval_traffic_kb')) * 1024 AS Total\nFROM network_metrics\nWHERE $__timeFilter(timestamp)\n  AND host != 'Wan'\n  AND host NOT LIKE 'Desconhecido%'\n  AND host NOT LIKE 'Unknown_%'\nGROUP BY host\nORDER BY Total DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Internet Upload by Device (WAN Only)",
+      "type": "table",
+      "description": "Internet-only (WAN) traffic volume excluding local LAN-to-LAN traffic, integrated from UpRate/DownRate (3s sub-polling) uniformly across all Mesh nodes."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "bytes"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 88
+      },
+      "id": 34,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Total"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT\n  host AS Host,\n  sum(JSONExtractFloat(data, 'wan_rx_interval_traffic_kb') + JSONExtractFloat(data, 'wan_tx_interval_traffic_kb')) * 1024 AS Total\nFROM network_metrics\nWHERE $__timeFilter(timestamp)\n  AND host != 'Wan'\n  AND host NOT LIKE 'Desconhecido%'\n  AND host NOT LIKE 'Unknown_%'\nGROUP BY host\nORDER BY Total DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Total Internet Traffic by Device (WAN Only)",
+      "type": "table",
+      "description": "Internet-only (WAN) traffic volume excluding local LAN-to-LAN traffic, integrated from UpRate/DownRate (3s sub-polling) uniformly across all Mesh nodes."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 1,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 96
+      },
+      "id": 35,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  if(empty(JSONExtractString(data, 'interface')), host, concat(host, ' [', JSONExtractString(data, 'interface'), ']')) AS metric,\n                  avg(JSONExtractFloat(data, 'wan_rx_rate_kbps')) * 1000 AS download\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                GROUP BY time, metric\n                ORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Internet Throughput per Device — Download (WAN)",
+      "type": "timeseries",
+      "description": "Internet-only (WAN) throughput per device uniformly across all Mesh nodes, excluding local LAN-to-LAN traffic."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 1,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 104
+      },
+      "id": 36,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  if(empty(JSONExtractString(data, 'interface')), host, concat(host, ' [', JSONExtractString(data, 'interface'), ']')) AS metric,\n                  avg(JSONExtractFloat(data, 'wan_tx_rate_kbps')) * 1000 AS upload\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                GROUP BY time, metric\n                ORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Internet Throughput per Device — Upload (WAN)",
+      "type": "timeseries",
+      "description": "Internet-only (WAN) throughput per device uniformly across all Mesh nodes, excluding local LAN-to-LAN traffic."
     }
   ],
   "refresh": "15s",

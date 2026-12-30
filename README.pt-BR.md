@@ -143,6 +143,9 @@ Para desenvolvimento local, o [`docker-compose.yml`](docker-compose.yml) na raiz
 | `huawei_network_traffic_rate` | Gauge | `host`, `direction`, `unit="Kbps"`, `mesh_node`, `interface` | Taxa de tráfego em Kbps por dispositivo ativo e `Wan` (`tx` / `rx`). |
 | `huawei_network_traffic_count` | Gauge | `host`, `direction`, `unit="KBytes"`, `mesh_node`, `interface` | Tráfego transferido no último delta de coleta em KBytes. |
 | `huawei_network_traffic_sum` | Counter | `host`, `direction`, `unit="KBytes"`, `mesh_node`, `interface` | Total acumulado de tráfego em KBytes. |
+| `huawei_client_wan_traffic_rate` | Gauge | `host`, `direction`, `unit="Kbps"`, `mesh_node`, `interface` | Taxa uniforme de tráfego exclusivamente Internet (WAN) por cliente em Kbps em todos os nós Mesh (exclui tráfego local LAN↔LAN). |
+| `huawei_client_wan_traffic_count` | Gauge | `host`, `direction`, `unit="KBytes"`, `mesh_node`, `interface` | Volume de tráfego exclusivamente Internet (WAN) por cliente no último intervalo de coleta em KBytes. |
+| `huawei_client_wan_traffic_sum` | Counter | `host`, `direction`, `unit="KBytes"`, `mesh_node`, `interface` | Total acumulado uniforme de tráfego Internet (WAN) por cliente em KBytes (contínuo em roaming Mesh). |
 | `huawei_device_rssi_dbm` | Gauge | `host`, `mac`, `mesh_node`, `interface` | RSSI Wi-Fi em dBm dos clientes sem fio ativos. |
 | `huawei_device_signal_quality` | Gauge | `host`, `mac`, `mesh_node`, `interface` | Qualidade de sinal Wi-Fi (`0–100`) dos clientes sem fio ativos. |
 | `huawei_device_link_rate_mbps` | Gauge | `host`, `mac`, `mesh_node`, `interface` | Taxa PHY Wi-Fi negociada em Mbps. |

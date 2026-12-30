@@ -475,6 +475,12 @@ class MetricsCollector:
         self._wan_last_ts: Dict[Tuple[str, str], float] = {}
         self._wan_pending_kb: Dict[Tuple[str, str], float] = {}
         self._wan_pending_dt: Dict[Tuple[str, str], float] = {}
+        # Uniform per-client WAN traffic state (UpRate/DownRate KB/s for ALL active non-slave clients)
+        self._cwan_total_kb: Dict[Tuple[str, str], float] = {}
+        self._cwan_last_ts: Dict[Tuple[str, str], float] = {}
+        self._cwan_pending_kb: Dict[Tuple[str, str], float] = {}
+        self._cwan_pending_dt: Dict[Tuple[str, str], float] = {}
+        self._cwan_active_last_tick: set = set()
         # Cached topology mapping for lightweight sub-interval rate polls
         self._last_mac_to_node: Dict[str, str] = {}
         self._last_primary_name: str = "primary"
@@ -619,29 +625,84 @@ class MetricsCollector:
         total_kb = max(0.0, raw_kb) + self._sat_offset_kb.get(key, 0.0)
         return avg_rate, interval_kb, total_kb
 
+    def _integrate_client_wan_tick(
+        self,
+        device_key: str,
+        direction: str,
+        rate_kbs: float,
+        now_ts: float,
+    ) -> float:
+        """Integrate a single per-client WAN UpRate/DownRate (KB/s) observation (all Mesh nodes)."""
+        rate = max(0.0, rate_kbs)
+        key = (device_key, direction)
+        prev_ts = self._cwan_last_ts.get(key)
+
+        if prev_ts is None or key not in self._cwan_active_last_tick:
+            self._cwan_total_kb.setdefault(key, 0.0)
+            self._cwan_last_ts[key] = now_ts
+            return rate
+
+        delta_time = max(0.0, now_ts - prev_ts)
+        if delta_time > self._max_rate_delta_seconds:
+            delta_time = 0.0
+
+        step_kb = rate * delta_time
+        self._cwan_pending_kb[key] = self._cwan_pending_kb.get(key, 0.0) + step_kb
+        self._cwan_pending_dt[key] = self._cwan_pending_dt.get(key, 0.0) + delta_time
+        self._cwan_total_kb[key] = self._cwan_total_kb.get(key, 0.0) + step_kb
+        self._cwan_last_ts[key] = now_ts
+        return rate
+
+    def _compute_client_wan_rate(
+        self,
+        device_key: str,
+        direction: str,
+        rate_kbs: float,
+        now_ts: float,
+    ) -> Tuple[float, float, float]:
+        """Compute (rate_kbs, interval_kb, total_kb) for uniform per-client WAN traffic (no LAN-to-LAN)."""
+        rate = self._integrate_client_wan_tick(device_key, direction, rate_kbs, now_ts)
+        key = (device_key, direction)
+        interval_kb = self._cwan_pending_kb.pop(key, 0.0)
+        window_dt = self._cwan_pending_dt.pop(key, 0.0)
+        avg_rate = (interval_kb / window_dt) if window_dt > 0 else rate
+        total_kb = self._cwan_total_kb.get(key, 0.0)
+        return avg_rate, interval_kb, total_kb
+
     def accumulate_rate_sample(
         self,
         hosts: List[Dict[str, Any]],
         wan: Optional[Dict[str, Any]] = None,
         now_ts: Optional[float] = None,
     ) -> None:
-        """Integrate a lightweight sub-interval rate sample (satellite clients + WAN) between full scrapes."""
+        """Integrate a lightweight sub-interval rate sample (all clients WAN + satellite + global WAN)."""
         ts = float(now_ts if now_ts is not None else time.time())
         active_sat_keys = set()
+        active_cwan_keys = set()
 
-        if self._last_mac_to_node:
-            for item in hosts or []:
-                if item.get("Active") is not True or bool(item.get("IsSlave")):
-                    continue
+        for item in hosts or []:
+            if item.get("Active") is not True or bool(item.get("IsSlave")):
+                continue
+            _, device_key = resolve_host_name(item)
+            up_kbs = _safe_float(item.get("UpRate"), 0.0)
+            down_kbs = _safe_float(item.get("DownRate"), 0.0)
+
+            self._integrate_client_wan_tick(device_key, "tx", up_kbs, ts)
+            self._integrate_client_wan_tick(device_key, "rx", down_kbs, ts)
+            active_cwan_keys.add((device_key, "tx"))
+            active_cwan_keys.add((device_key, "rx"))
+
+            if self._last_mac_to_node:
                 mac = str(item.get("MACAddress") or "").strip().upper()
                 mesh_node = self._last_mac_to_node.get(mac, self._last_primary_name)
-                if mesh_node == self._last_primary_name:
-                    continue
-                _, device_key = resolve_host_name(item)
-                self._integrate_satellite_tick(device_key, "tx", _safe_float(item.get("UpRate"), 0.0), ts)
-                self._integrate_satellite_tick(device_key, "rx", _safe_float(item.get("DownRate"), 0.0), ts)
-                active_sat_keys.add((device_key, "tx"))
-                active_sat_keys.add((device_key, "rx"))
+                if mesh_node != self._last_primary_name:
+                    self._integrate_satellite_tick(device_key, "tx", up_kbs, ts)
+                    self._integrate_satellite_tick(device_key, "rx", down_kbs, ts)
+                    active_sat_keys.add((device_key, "tx"))
+                    active_sat_keys.add((device_key, "rx"))
+
+        self._cwan_active_last_tick = active_cwan_keys
+        if self._last_mac_to_node:
             self._sat_active_last_tick = active_sat_keys
 
         if isinstance(wan, dict) and wan:
@@ -728,6 +789,7 @@ class MetricsCollector:
         active_records: List[Dict[str, Any]] = []
         active_keys = set()
         active_sat_keys = set()
+        active_cwan_keys = set()
 
         for item in hosts:
             if item.get("Active") is True:
@@ -749,10 +811,10 @@ class MetricsCollector:
             is_satellite_client = (mesh_node != primary_name) and not is_slave
             tx_kb = _safe_float(item.get("TxKBytes"), 0.0)
             rx_kb = _safe_float(item.get("RxKBytes"), 0.0)
+            up_kbs = _safe_float(item.get("UpRate"), 0.0)
+            down_kbs = _safe_float(item.get("DownRate"), 0.0)
 
             if is_satellite_client:
-                up_kbs = _safe_float(item.get("UpRate"), 0.0)
-                down_kbs = _safe_float(item.get("DownRate"), 0.0)
                 tx_rate, tx_count, tx_sum = self._compute_satellite_rate(device_key, "tx", up_kbs, tx_kb, ts)
                 rx_rate, rx_count, rx_sum = self._compute_satellite_rate(device_key, "rx", down_kbs, rx_kb, ts)
                 active_sat_keys.add((device_key, "tx"))
@@ -764,6 +826,15 @@ class MetricsCollector:
                 rx_sum = raw_rx_sum + self._sat_offset_kb.get((device_key, "rx"), 0.0)
                 active_keys.add((device_key, "tx"))
                 active_keys.add((device_key, "rx"))
+
+            if not is_slave:
+                cwan_tx_rate, cwan_tx_count, cwan_tx_sum = self._compute_client_wan_rate(device_key, "tx", up_kbs, ts)
+                cwan_rx_rate, cwan_rx_count, cwan_rx_sum = self._compute_client_wan_rate(device_key, "rx", down_kbs, ts)
+                active_cwan_keys.add((device_key, "tx"))
+                active_cwan_keys.add((device_key, "rx"))
+            else:
+                cwan_tx_rate = cwan_tx_count = cwan_tx_sum = 0.0
+                cwan_rx_rate = cwan_rx_count = cwan_rx_sum = 0.0
 
             active_records.append(
                 {
@@ -786,6 +857,13 @@ class MetricsCollector:
                     "rx_interval_traffic_kb": rx_count,
                     "tx_total_accumulated_kb": tx_sum,
                     "rx_total_accumulated_kb": rx_sum,
+                    "emit_client_wan": not is_slave,
+                    "wan_tx_rate_kbps": cwan_tx_rate * 8.0,
+                    "wan_rx_rate_kbps": cwan_rx_rate * 8.0,
+                    "wan_tx_interval_traffic_kb": cwan_tx_count,
+                    "wan_rx_interval_traffic_kb": cwan_rx_count,
+                    "wan_tx_total_accumulated_kb": cwan_tx_sum,
+                    "wan_rx_total_accumulated_kb": cwan_rx_sum,
                 }
             )
 
@@ -828,6 +906,7 @@ class MetricsCollector:
         for k in stale_keys:
             del self._prev_state[k]
         self._sat_active_last_tick = active_sat_keys
+        self._cwan_active_last_tick = active_cwan_keys
 
         # Ensure Prometheus label uniqueness if two distinct active devices share (host, mesh_node, interface)
         seen_label_combos: Dict[Tuple[str, str, str], int] = {}
@@ -923,6 +1002,13 @@ class MetricsCollector:
                 "phy_mode": rec["phy_mode"],
                 "link_rate_mbps": rec["link_rate_mbps"],
             }
+            if rec.get("emit_client_wan"):
+                payload["wan_tx_rate_kbps"] = rec["wan_tx_rate_kbps"]
+                payload["wan_rx_rate_kbps"] = rec["wan_rx_rate_kbps"]
+                payload["wan_tx_interval_traffic_kb"] = rec["wan_tx_interval_traffic_kb"]
+                payload["wan_rx_interval_traffic_kb"] = rec["wan_rx_interval_traffic_kb"]
+                payload["wan_tx_total_accumulated_kb"] = rec["wan_tx_total_accumulated_kb"]
+                payload["wan_rx_total_accumulated_kb"] = rec["wan_rx_total_accumulated_kb"]
             if rec["host"] == "Wan":
                 if router_resources:
                     payload["router_resources"] = router_resources
@@ -1013,6 +1099,54 @@ class MetricsCollector:
                     }
                 )
                 lines.append(f"{prefix}_sum{labels} {rec[key]}")
+
+        # 3b. Uniform per-client WAN-only traffic (UpRate/DownRate, excludes local LAN-to-LAN)
+        cwan_records = [r for r in active_records if r.get("emit_client_wan")]
+        if cwan_records:
+            lines.append("# HELP huawei_client_wan_traffic_rate Per-client WAN-only traffic rate in Kbps (excludes local LAN-to-LAN)")
+            lines.append("# TYPE huawei_client_wan_traffic_rate gauge")
+            for rec in cwan_records:
+                for direction, key in (("tx", "wan_tx_rate_kbps"), ("rx", "wan_rx_rate_kbps")):
+                    labels = _format_labels(
+                        {
+                            "host": rec["prom_host"],
+                            "direction": direction,
+                            "unit": "Kbps",
+                            "mesh_node": rec["mesh_node"],
+                            "interface": rec["interface"],
+                        }
+                    )
+                    lines.append(f"huawei_client_wan_traffic_rate{labels} {rec[key]}")
+
+            lines.append("# HELP huawei_client_wan_traffic_count Per-client WAN-only traffic transferred in the last scrape interval in KBytes")
+            lines.append("# TYPE huawei_client_wan_traffic_count gauge")
+            for rec in cwan_records:
+                for direction, key in (("tx", "wan_tx_interval_traffic_kb"), ("rx", "wan_rx_interval_traffic_kb")):
+                    labels = _format_labels(
+                        {
+                            "host": rec["prom_host"],
+                            "direction": direction,
+                            "unit": "KBytes",
+                            "mesh_node": rec["mesh_node"],
+                            "interface": rec["interface"],
+                        }
+                    )
+                    lines.append(f"huawei_client_wan_traffic_count{labels} {rec[key]}")
+
+            lines.append("# HELP huawei_client_wan_traffic_sum Per-client WAN-only accumulated traffic in KBytes (excludes local LAN-to-LAN)")
+            lines.append("# TYPE huawei_client_wan_traffic_sum counter")
+            for rec in cwan_records:
+                for direction, key in (("tx", "wan_tx_total_accumulated_kb"), ("rx", "wan_rx_total_accumulated_kb")):
+                    labels = _format_labels(
+                        {
+                            "host": rec["prom_host"],
+                            "direction": direction,
+                            "unit": "KBytes",
+                            "mesh_node": rec["mesh_node"],
+                            "interface": rec["interface"],
+                        }
+                    )
+                    lines.append(f"huawei_client_wan_traffic_sum{labels} {rec[key]}")
 
         # 4. Wi-Fi RSSI (dBm) and signal quality (0-100) for active wireless clients
         rssi_records = [r for r in active_records if r["rssi"] is not None]

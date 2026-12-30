@@ -920,6 +920,68 @@ class TestExtendedNodeTelemetryTask231(unittest.TestCase):
         )
         self.assertFalse(worker.run_rate_poll_once())
 
+    def test_uniform_client_wan_traffic_excludes_primary_lan_and_tracks_all_nodes(self):
+        """Regression test for Task #233: huawei_client_wan_traffic_* tracks WAN-only across primary & satellite."""
+        collector = MetricsCollector()
+        dt = datetime.datetime(2026, 12, 30, 9, 15, 0, tzinfo=datetime.timezone.utc)
+
+        def _make_tick(pri_tx_kb, pri_up, pri_dn, sat_up, sat_dn):
+            raw = _make_sample_raw_data(tx_primary=str(pri_tx_kb), rx_primary="2000", tx_sat="5000", rx_sat="8000")
+            laptop = next(h for h in raw["hosts"] if h["ID"] == "host-primary-wifi")
+            laptop["UpRate"] = pri_up
+            laptop["DownRate"] = pri_dn
+            cam = next(h for h in raw["hosts"] if h["ID"] == "host-sat-cam")
+            cam["UpRate"] = sat_up
+            cam["DownRate"] = sat_dn
+            return raw
+
+        # Full scrape t=1000: primary Laptop has heavy LAN TxKBytes growth later, zero WAN; sat Cam has WAN
+        s1 = collector.process_scrape(_make_tick(1000, 0, 0, 0, 0), now_ts=1000.0, now_dt=dt)
+        self.assertNotIn('huawei_client_wan_traffic_rate{host="Wan"', s1["prometheus_text"])
+        self.assertNotIn('huawei_client_wan_traffic_rate{host="HUAWEI-AX3S"', s1["prometheus_text"])
+
+        # Sub-polls at 3s: Laptop does 100 KB/s WAN download for 3s (t=1003) and heavy LAN-only TxKBytes;
+        # sat Cam does 200 KB/s WAN upload for 3s (t=1006)
+        t1003 = _make_tick(1600, 0, 100, 0, 0)
+        collector.accumulate_rate_sample(hosts=t1003["hosts"], wan=t1003["wan"], now_ts=1003.0)
+        t1006 = _make_tick(2200, 0, 0, 200, 0)
+        collector.accumulate_rate_sample(hosts=t1006["hosts"], wan=t1006["wan"], now_ts=1006.0)
+        t1009 = _make_tick(2800, 0, 0, 0, 0)
+        collector.accumulate_rate_sample(hosts=t1009["hosts"], wan=t1009["wan"], now_ts=1009.0)
+        t1012 = _make_tick(3400, 0, 0, 0, 0)
+        collector.accumulate_rate_sample(hosts=t1012["hosts"], wan=t1012["wan"], now_ts=1012.0)
+
+        # Full scrape t=1015: Laptop grew +3000 KB in TxKBytes (LAN!), 0 KB WAN upload, 300 KB WAN download
+        s2 = collector.process_scrape(_make_tick(4000, 0, 0, 0, 0), now_ts=1015.0, now_dt=dt)
+        laptop = next(r["data"] for r in s2["json_metrics"] if r["host"] == "Laptop" and r["data"]["interface"] == "5GHz")
+        cam = next(r["data"] for r in s2["json_metrics"] if r["host"] == "OutdoorCam")
+
+        # Hybrid total metric keeps full LAN+WAN TxKBytes (+3000 KB) on primary
+        self.assertAlmostEqual(laptop["tx_interval_traffic_kb"], 3000.0)
+        # Uniform WAN-only metric excludes LAN-only TxKBytes (0 KB upload) and captures 3s 100 KB/s = 300 KB download
+        self.assertEqual(laptop["wan_tx_interval_traffic_kb"], 0.0)
+        self.assertEqual(laptop["wan_tx_rate_kbps"], 0.0)
+        self.assertAlmostEqual(laptop["wan_rx_interval_traffic_kb"], 300.0)
+        self.assertAlmostEqual(laptop["wan_rx_rate_kbps"], 160.0)  # 300 / 15 * 8
+        self.assertAlmostEqual(laptop["wan_rx_total_accumulated_kb"], 300.0)
+
+        # Satellite client matches identically on both hybrid and uniform WAN metrics (200 * 3s = 600 KB)
+        self.assertAlmostEqual(cam["tx_interval_traffic_kb"], 600.0)
+        self.assertAlmostEqual(cam["wan_tx_interval_traffic_kb"], 600.0)
+        self.assertAlmostEqual(cam["wan_tx_rate_kbps"], 320.0)  # 600 / 15 * 8
+        self.assertAlmostEqual(cam["wan_tx_total_accumulated_kb"], 600.0)
+
+        # Prometheus exposes new metric family with proper labels
+        prom = s2["prometheus_text"]
+        self.assertIn('huawei_client_wan_traffic_rate{host="Laptop", direction="rx", unit="Kbps", mesh_node="HUAWEI WiFi AX3 Pro", interface="5GHz"} 160.0', prom)
+        self.assertIn('huawei_client_wan_traffic_sum{host="OutdoorCam", direction="tx", unit="KBytes", mesh_node="HUAWEI-AX3S", interface="2.4GHz"} 600.0', prom)
+
+        # ClickHouse row carries wan_* keys without changing schema
+        ch_laptop = next(r for r in s2["clickhouse_rows"] if r["host"] == "Laptop" and '"5GHz"' in r["data"])
+        ch_data = json.loads(ch_laptop["data"])
+        self.assertAlmostEqual(ch_data["wan_rx_interval_traffic_kb"], 300.0)
+        self.assertEqual(ch_data["wan_tx_interval_traffic_kb"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
