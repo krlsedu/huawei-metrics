@@ -1714,6 +1714,218 @@
       },
       "fieldConfig": {
         "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 1,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "bps"
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 8
+      },
+      "id": 48,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "13.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (host) (huawei_network_traffic_rate{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\", direction=\"rx\", host=~\"$host\"}) * 1000",
+          "instant": false,
+          "legendFormat": "{{host}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Velocidade por Aparelho — Download (Todas as Redes)",
+      "type": "timeseries",
+      "description": "Velocidade de download agregada exclusivamente por aparelho (somando todas as redes Wi-Fi/LAN e nós Mesh, sem separar por nó ou banda)."
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 1,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "bps"
+        }
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 66,
+        "w": 24,
+        "h": 8
+      },
+      "id": 49,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "13.2.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "sum by (host) (huawei_network_traffic_rate{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\", direction=\"tx\", host=~\"$host\"}) * 1000",
+          "instant": false,
+          "legendFormat": "{{host}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Velocidade por Aparelho — Upload (Todas as Redes)",
+      "type": "timeseries",
+      "description": "Velocidade de upload agregada exclusivamente por aparelho (somando todas as redes Wi-Fi/LAN e nós Mesh, sem separar por nó ou banda)."
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
           "custom": {
             "align": "auto",
             "cellOptions": {
@@ -1757,7 +1969,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 58
+        "y": 74
       },
       "id": 17,
       "options": {
@@ -1855,7 +2067,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 58
+        "y": 74
       },
       "id": 18,
       "options": {
@@ -1953,7 +2165,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 58
+        "y": 74
       },
       "id": 19,
       "options": {
@@ -2051,7 +2263,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 66
+        "y": 82
       },
       "id": 25,
       "options": {
@@ -2147,7 +2359,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 66
+        "y": 82
       },
       "id": 26,
       "options": {
@@ -2243,7 +2455,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 66
+        "y": 82
       },
       "id": 27,
       "options": {
@@ -2367,7 +2579,7 @@
         "h": 9,
         "w": 12,
         "x": 0,
-        "y": 74
+        "y": 90
       },
       "id": 20,
       "options": {
@@ -2472,7 +2684,7 @@
         "h": 9,
         "w": 12,
         "x": 12,
-        "y": 74
+        "y": 90
       },
       "id": 21,
       "options": {
@@ -2553,7 +2765,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 83
+        "y": 99
       },
       "id": 22,
       "options": {
@@ -2662,7 +2874,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 83
+        "y": 99
       },
       "id": 23,
       "options": {
@@ -2821,7 +3033,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 91
+        "y": 107
       },
       "id": 24,
       "options": {
@@ -2940,7 +3152,7 @@
         "h": 4,
         "w": 12,
         "x": 0,
-        "y": 99
+        "y": 115
       },
       "id": 32,
       "options": {
@@ -3020,7 +3232,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 99
+        "y": 115
       },
       "id": 33,
       "options": {
@@ -3086,7 +3298,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 99
+        "y": 115
       },
       "id": 34,
       "options": {
@@ -3166,7 +3378,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 99
+        "y": 115
       },
       "id": 35,
       "options": {
@@ -3261,7 +3473,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 103
+        "y": 119
       },
       "id": 36,
       "options": {
@@ -3353,7 +3565,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 103
+        "y": 119
       },
       "id": 37,
       "options": {
@@ -3437,7 +3649,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 110
+        "y": 126
       },
       "id": 38,
       "panels": [],
@@ -3494,7 +3706,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 111
+        "y": 127
       },
       "id": 39,
       "options": {
@@ -3591,7 +3803,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 111
+        "y": 127
       },
       "id": 40,
       "options": {
@@ -3688,7 +3900,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 111
+        "y": 127
       },
       "id": 41,
       "options": {
@@ -3798,7 +4010,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 119
+        "y": 135
       },
       "id": 42,
       "options": {
@@ -3830,16 +4042,16 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "huawei_client_wan_traffic_rate{host!=\"Wan\", direction=\"rx\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"} * 1000",
+          "expr": "sum by (host) (huawei_client_wan_traffic_rate{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\", direction=\"rx\", host=~\"$host\"}) * 1000",
           "instant": false,
-          "legendFormat": "{{host}} [{{mesh_node}} · {{interface}}]",
+          "legendFormat": "{{host}}",
           "range": true,
           "refId": "A"
         }
       ],
       "title": "Velocidade Internet por Aparelho — Download (WAN)",
       "type": "timeseries",
-      "description": "Velocidade exclusivamente Internet (WAN) por aparelho em todos os nós Mesh, sem tráfego local LAN↔LAN."
+      "description": "Velocidade de download exclusivamente de Internet (WAN, sem tráfego local LAN↔LAN) agrupada apenas por aparelho (somando todos os nós Mesh e interfaces)."
     },
     {
       "datasource": {
@@ -3904,7 +4116,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 127
+        "y": 143
       },
       "id": 43,
       "options": {
@@ -3936,16 +4148,16 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "huawei_client_wan_traffic_rate{host!=\"Wan\", direction=\"tx\", mesh_node=~\"$mesh_node\", interface=~\"$interface\", host=~\"$host\"} * 1000",
+          "expr": "sum by (host) (huawei_client_wan_traffic_rate{host!=\"Wan\", host!~\"Unknown_InternetGatewayDevice.*\", direction=\"tx\", host=~\"$host\"}) * 1000",
           "instant": false,
-          "legendFormat": "{{host}} [{{mesh_node}} · {{interface}}]",
+          "legendFormat": "{{host}}",
           "range": true,
           "refId": "A"
         }
       ],
       "title": "Velocidade Internet por Aparelho — Upload (WAN)",
       "type": "timeseries",
-      "description": "Velocidade exclusivamente Internet (WAN) por aparelho em todos os nós Mesh, sem tráfego local LAN↔LAN."
+      "description": "Velocidade de upload exclusivamente de Internet (WAN, sem tráfego local LAN↔LAN) agrupada apenas por aparelho (somando todos os nós Mesh e interfaces)."
     },
     {
       "datasource": {

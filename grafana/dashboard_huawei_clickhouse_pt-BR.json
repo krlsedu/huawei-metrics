@@ -1349,6 +1349,218 @@
       },
       "fieldConfig": {
         "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 1,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 52,
+        "w": 24,
+        "h": 8
+      },
+      "id": 41,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n  toStartOfInterval(ts, INTERVAL $__interval_s second) AS time,\n  host AS metric,\n  avg(total_bps) AS download\nFROM (\n  SELECT\n    timestamp AS ts,\n    host,\n    sum(JSONExtractFloat(data, 'rx_rate_kbps')) * 1000 AS total_bps\n  FROM network_metrics\n  WHERE $__timeFilter(timestamp)\n    AND host != 'Wan'\n    AND host NOT LIKE 'Desconhecido%'\n    AND host NOT LIKE 'Unknown_%'\n    AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n  GROUP BY timestamp, host\n)\nGROUP BY time, metric\nORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Velocidade por Aparelho — Download (Todas as Redes)",
+      "type": "timeseries",
+      "description": "Velocidade de download agregada exclusivamente por aparelho (somando todas as redes Wi-Fi/LAN e nós Mesh, sem separar por nó ou banda)."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 5,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 1,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 60,
+        "w": 24,
+        "h": 8
+      },
+      "id": 42,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT\n  toStartOfInterval(ts, INTERVAL $__interval_s second) AS time,\n  host AS metric,\n  avg(total_bps) AS upload\nFROM (\n  SELECT\n    timestamp AS ts,\n    host,\n    sum(JSONExtractFloat(data, 'tx_rate_kbps')) * 1000 AS total_bps\n  FROM network_metrics\n  WHERE $__timeFilter(timestamp)\n    AND host != 'Wan'\n    AND host NOT LIKE 'Desconhecido%'\n    AND host NOT LIKE 'Unknown_%'\n    AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n  GROUP BY timestamp, host\n)\nGROUP BY time, metric\nORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Velocidade por Aparelho — Upload (Todas as Redes)",
+      "type": "timeseries",
+      "description": "Velocidade de upload agregada exclusivamente por aparelho (somando todas as redes Wi-Fi/LAN e nós Mesh, sem separar por nó ou banda)."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
           "custom": {
             "align": "auto",
             "cellOptions": {
@@ -1376,7 +1588,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 52
+        "y": 68
       },
       "id": 6,
       "options": {
@@ -1434,7 +1646,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 52
+        "y": 68
       },
       "id": 7,
       "options": {
@@ -1492,7 +1704,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 52
+        "y": 68
       },
       "id": 8,
       "options": {
@@ -1550,7 +1762,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 60
+        "y": 76
       },
       "id": 18,
       "options": {
@@ -1614,7 +1826,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 60
+        "y": 76
       },
       "id": 19,
       "options": {
@@ -1678,7 +1890,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 60
+        "y": 76
       },
       "id": 20,
       "options": {
@@ -1787,7 +1999,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 68
+        "y": 84
       },
       "id": 15,
       "options": {
@@ -1892,7 +2104,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 68
+        "y": 84
       },
       "id": 16,
       "options": {
@@ -2038,7 +2250,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 76
+        "y": 92
       },
       "id": 17,
       "options": {
@@ -2100,7 +2312,7 @@
         "h": 4,
         "w": 12,
         "x": 0,
-        "y": 84
+        "y": 100
       },
       "id": 25,
       "options": {
@@ -2180,7 +2392,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 84
+        "y": 100
       },
       "id": 26,
       "options": {
@@ -2246,7 +2458,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 84
+        "y": 100
       },
       "id": 27,
       "options": {
@@ -2326,7 +2538,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 84
+        "y": 100
       },
       "id": 28,
       "options": {
@@ -2421,7 +2633,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 88
+        "y": 104
       },
       "id": 29,
       "options": {
@@ -2497,7 +2709,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 88
+        "y": 104
       },
       "id": 30,
       "options": {
@@ -2527,7 +2739,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 95
+        "y": 111
       },
       "id": 31,
       "panels": [],
@@ -2568,7 +2780,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 96
+        "y": 112
       },
       "id": 32,
       "options": {
@@ -2633,7 +2845,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 96
+        "y": 112
       },
       "id": 33,
       "options": {
@@ -2698,7 +2910,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 96
+        "y": 112
       },
       "id": 34,
       "options": {
@@ -2793,7 +3005,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 104
+        "y": 120
       },
       "id": 35,
       "options": {
@@ -2827,13 +3039,13 @@
           "format": 0,
           "pluginVersion": "4.14.0",
           "queryType": "timeseries",
-          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  if(empty(JSONExtractString(data, 'interface')), host, concat(host, ' [', JSONExtractString(data, 'interface'), ']')) AS metric,\n                  avg(JSONExtractFloat(data, 'wan_rx_rate_kbps')) * 1000 AS download\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                GROUP BY time, metric\n                ORDER BY time",
+          "rawSql": "SELECT\n  toStartOfInterval(ts, INTERVAL $__interval_s second) AS time,\n  host AS metric,\n  avg(total_bps) AS download\nFROM (\n  SELECT\n    timestamp AS ts,\n    host,\n    sum(JSONExtractFloat(data, 'wan_rx_rate_kbps')) * 1000 AS total_bps\n  FROM network_metrics\n  WHERE $__timeFilter(timestamp)\n    AND host != 'Wan'\n    AND host NOT LIKE 'Desconhecido%'\n    AND host NOT LIKE 'Unknown_%'\n    AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n  GROUP BY timestamp, host\n)\nGROUP BY time, metric\nORDER BY time",
           "refId": "A"
         }
       ],
       "title": "Velocidade Internet por Aparelho — Download (WAN)",
       "type": "timeseries",
-      "description": "Velocidade exclusivamente Internet (WAN) por aparelho em todos os nós Mesh, sem tráfego local LAN↔LAN."
+      "description": "Velocidade de download exclusivamente de Internet (WAN, sem tráfego local LAN↔LAN) agrupada apenas por aparelho (somando todos os nós Mesh e interfaces)."
     },
     {
       "datasource": {
@@ -2899,7 +3111,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 112
+        "y": 128
       },
       "id": 36,
       "options": {
@@ -2933,13 +3145,13 @@
           "format": 0,
           "pluginVersion": "4.14.0",
           "queryType": "timeseries",
-          "rawSql": "SELECT\n                  toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time,\n                  if(empty(JSONExtractString(data, 'interface')), host, concat(host, ' [', JSONExtractString(data, 'interface'), ']')) AS metric,\n                  avg(JSONExtractFloat(data, 'wan_tx_rate_kbps')) * 1000 AS upload\n                FROM network_metrics\n                WHERE $__timeFilter(timestamp)\n                  AND host != 'Wan'\n                  AND host NOT LIKE 'Unknown_%'\n                  AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n                  AND (empty(JSONExtractString(data, 'mesh_node')) OR JSONExtractString(data, 'mesh_node') IN (${mesh_node:sqlstring}))\n                  AND (empty(JSONExtractString(data, 'interface')) OR JSONExtractString(data, 'interface') IN (${interface:sqlstring}))\n                GROUP BY time, metric\n                ORDER BY time",
+          "rawSql": "SELECT\n  toStartOfInterval(ts, INTERVAL $__interval_s second) AS time,\n  host AS metric,\n  avg(total_bps) AS upload\nFROM (\n  SELECT\n    timestamp AS ts,\n    host,\n    sum(JSONExtractFloat(data, 'wan_tx_rate_kbps')) * 1000 AS total_bps\n  FROM network_metrics\n  WHERE $__timeFilter(timestamp)\n    AND host != 'Wan'\n    AND host NOT LIKE 'Desconhecido%'\n    AND host NOT LIKE 'Unknown_%'\n    AND host NOT LIKE 'Unknown_InternetGatewayDevice%'\n  GROUP BY timestamp, host\n)\nGROUP BY time, metric\nORDER BY time",
           "refId": "A"
         }
       ],
       "title": "Velocidade Internet por Aparelho — Upload (WAN)",
       "type": "timeseries",
-      "description": "Velocidade exclusivamente Internet (WAN) por aparelho em todos os nós Mesh, sem tráfego local LAN↔LAN."
+      "description": "Velocidade de upload exclusivamente de Internet (WAN, sem tráfego local LAN↔LAN) agrupada apenas por aparelho (somando todos os nós Mesh e interfaces)."
     },
     {
       "datasource": {
