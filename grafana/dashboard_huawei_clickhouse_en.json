@@ -984,7 +984,7 @@
         "h": 9,
         "w": 12,
         "x": 0,
-        "y": 19
+        "y": 27
       },
       "id": 13,
       "options": {
@@ -1102,7 +1102,7 @@
         "h": 9,
         "w": 12,
         "x": 12,
-        "y": 19
+        "y": 27
       },
       "id": 14,
       "options": {
@@ -1196,7 +1196,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 28
+        "y": 36
       },
       "id": 9,
       "options": {
@@ -1301,7 +1301,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 36
+        "y": 44
       },
       "id": 5,
       "options": {
@@ -1376,7 +1376,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 44
+        "y": 52
       },
       "id": 6,
       "options": {
@@ -1434,7 +1434,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 44
+        "y": 52
       },
       "id": 7,
       "options": {
@@ -1492,7 +1492,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 44
+        "y": 52
       },
       "id": 8,
       "options": {
@@ -1550,7 +1550,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 52
+        "y": 60
       },
       "id": 18,
       "options": {
@@ -1614,7 +1614,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 52
+        "y": 60
       },
       "id": 19,
       "options": {
@@ -1678,7 +1678,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 52
+        "y": 60
       },
       "id": 20,
       "options": {
@@ -1787,7 +1787,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 60
+        "y": 68
       },
       "id": 15,
       "options": {
@@ -1892,7 +1892,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 60
+        "y": 68
       },
       "id": 16,
       "options": {
@@ -2038,7 +2038,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 68
+        "y": 76
       },
       "id": 17,
       "options": {
@@ -2100,7 +2100,7 @@
         "h": 4,
         "w": 12,
         "x": 0,
-        "y": 76
+        "y": 84
       },
       "id": 25,
       "options": {
@@ -2180,7 +2180,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 76
+        "y": 84
       },
       "id": 26,
       "options": {
@@ -2246,7 +2246,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 76
+        "y": 84
       },
       "id": 27,
       "options": {
@@ -2326,7 +2326,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 76
+        "y": 84
       },
       "id": 28,
       "options": {
@@ -2421,7 +2421,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 80
+        "y": 88
       },
       "id": 29,
       "options": {
@@ -2497,7 +2497,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 80
+        "y": 88
       },
       "id": 30,
       "options": {
@@ -2527,7 +2527,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 87
+        "y": 95
       },
       "id": 31,
       "panels": [],
@@ -2568,7 +2568,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 88
+        "y": 96
       },
       "id": 32,
       "options": {
@@ -2633,7 +2633,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 88
+        "y": 96
       },
       "id": 33,
       "options": {
@@ -2698,7 +2698,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 88
+        "y": 96
       },
       "id": 34,
       "options": {
@@ -2793,7 +2793,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 96
+        "y": 104
       },
       "id": 35,
       "options": {
@@ -2899,7 +2899,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 104
+        "y": 112
       },
       "id": 36,
       "options": {
@@ -2940,6 +2940,316 @@
       "title": "Internet Throughput per Device — Upload (WAN)",
       "type": "timeseries",
       "description": "Internet-only (WAN) throughput per device uniformly across all Mesh nodes, excluding local LAN-to-LAN traffic."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 12,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineStyle": {
+              "fill": "solid"
+            },
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "auto",
+            "showValues": false,
+            "spanNulls": true,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bps"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 0,
+        "y": 19
+      },
+      "id": 37,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "mean",
+            "median",
+            "min",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "sortBy": "Mean",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time, 'Upload' AS metric, avg(JSONExtractFloat(data, 'tx_rate_kbps')) * 1000 AS value FROM network_metrics WHERE $__timeFilter(timestamp) AND host = 'Wan' GROUP BY time, metric ORDER BY time",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 0,
+          "pluginVersion": "4.14.0",
+          "queryType": "timeseries",
+          "rawSql": "SELECT toStartOfInterval(timestamp, INTERVAL $__interval_s second) AS time, 'Download' AS metric, avg(JSONExtractFloat(data, 'rx_rate_kbps')) * 1000 AS value FROM network_metrics WHERE $__timeFilter(timestamp) AND host = 'Wan' GROUP BY time, metric ORDER BY time",
+          "refId": "B"
+        }
+      ],
+      "title": "Total Internet Throughput (WAN — Download / Upload)",
+      "type": "timeseries",
+      "description": "Real WAN interface throughput (Internet, IPv4 + IPv6) sampled with 3s sub-polling, excluding local LAN-to-LAN traffic."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "dark-blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 19
+      },
+      "id": 38,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT sum(JSONExtractFloat(data, 'rx_interval_traffic_kb')) * 1024 AS value FROM network_metrics WHERE $__timeFilter(timestamp) AND host = 'Wan'",
+          "refId": "A"
+        }
+      ],
+      "title": "Internet Download",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "dark-green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 23
+      },
+      "id": 39,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT sum(JSONExtractFloat(data, 'tx_interval_traffic_kb')) * 1024 AS value FROM network_metrics WHERE $__timeFilter(timestamp) AND host = 'Wan'",
+          "refId": "A"
+        }
+      ],
+      "title": "Internet Upload",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "purple",
+                "value": null
+              }
+            ]
+          },
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 4,
+        "x": 20,
+        "y": 19
+      },
+      "id": 40,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "${datasource}"
+          },
+          "editorType": "sql",
+          "format": 1,
+          "pluginVersion": "4.14.0",
+          "queryType": "table",
+          "rawSql": "SELECT sum(JSONExtractFloat(data, 'rx_interval_traffic_kb') + JSONExtractFloat(data, 'tx_interval_traffic_kb')) * 1024 AS value FROM network_metrics WHERE $__timeFilter(timestamp) AND host = 'Wan'",
+          "refId": "A"
+        }
+      ],
+      "title": "Total Internet",
+      "type": "stat"
     }
   ],
   "refresh": "15s",
