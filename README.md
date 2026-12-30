@@ -48,7 +48,15 @@ flowchart LR
 | **Primary Router** | Huawei WiFi AX3 Pro (HarmonyOS 3.0.3 / HiLink) | Full support: LAN/WAN traffic, Wi-Fi RSSI, link rate, deviceinfo, WAN status, Mesh topology. |
 | **Mesh Satellite** | Huawei WiFi AX3S / HarmonyOS Mesh+ satellites | Connected clients appear in topology with `mesh_node`, `interface`, `rssi_dbm`, `signal_quality`, `link_rate_mbps`, and live WAN traffic integrated from `UpRate`/`DownRate`. *(See Mesh firmware note below.)* |
 
-> **Known Huawei AX3 Pro Firmware Note (Mesh Satellites):** HarmonyOS 3.0.3 on the AX3 Pro freezes cumulative `TxKBytes`/`RxKBytes` counters for clients connected to a satellite node, while still populating live WAN `UpRate`/`DownRate` (KB/s) on `/api/system/HostInfo`. `huawei-metrics` automatically integrates `UpRate`/`DownRate` for satellite clients (matching WAN integration with monotonic counters across roaming) while keeping exact `TxKBytes`/`RxKBytes` LAN+WAN accounting on the primary router.
+> **Huawei HarmonyOS Mesh+ Traffic Accounting Limitation (LAN-to-LAN vs. Internet/WAN):**
+> On HarmonyOS 3.0.3 (AX3 Pro + Mesh satellites), cumulative `TxKBytes`/`RxKBytes` counters freeze for clients connected to a satellite node, while live `UpRate`/`DownRate` (KB/s) on `/api/system/HostInfo` only measure **Internet (WAN) traffic crossing NAT**. As a result, any strictly local **LAN-to-LAN (Layer 2)** traffic on a satellite — such as NAS/SMB file transfers, local backups, or local media/video streams, **regardless of protocol** — is not reported by the router firmware.
+>
+> | Metric Family | Primary Router Clients | Mesh Satellite Clients | What It Measures |
+> | :--- | :--- | :--- | :--- |
+> | `huawei_network_traffic_*` | Exact `TxKBytes`/`RxKBytes` (**LAN↔LAN + WAN**, IPv4 & IPv6) | Integrated `UpRate`/`DownRate` (**WAN only**) | Maximum total visibility per node; local LAN-to-LAN traffic is only reported on the primary router. |
+> | `huawei_client_wan_traffic_*` | Integrated `UpRate`/`DownRate` (**WAN only**) | Integrated `UpRate`/`DownRate` (**WAN only**) | Uniform Internet-only comparison across all Mesh nodes (excludes local LAN-to-LAN on every node; subject to the firmware's `1 KB/s` integer floor and IPv6 reporting quirks). |
+>
+> See the Wiki ([Mesh Support & Router Quirks](https://github.com/krlsedu/huawei-metrics/wiki/Mesh-Support-and-Router-Quirks#4-mesh-satellite-traffic-accounting-lan-to-lan-vs-wan)) for full technical details.
 
 Other Huawei HarmonyOS / HiLink routers exposing `/api/system/user_login_nonce`, `/api/system/user_login_proof`, `/api/system/HostInfo`, and `/api/ntwk/wan?type=active` are expected to work as well. Optional endpoints (`/api/device/topology`, `/api/ntwk/wandetect`, `/api/system/deviceinfo`) degrade gracefully if unsupported.
 
@@ -192,8 +200,8 @@ Ready-to-import, datasource-templated dashboards are available under [`grafana/`
 
 | Datasource | English | Português (Brasil) | Highlights |
 | :--- | :--- | :--- | :--- |
-| **Prometheus** | [`dashboard_huawei_prometheus_en.json`](grafana/dashboard_huawei_prometheus_en.json) | [`dashboard_huawei_prometheus_pt-BR.json`](grafana/dashboard_huawei_prometheus_pt-BR.json) | 37 panels: WAN/IPv6/router status, unified top CPU & Memory (`%`) history + gauges across all Mesh nodes, Mesh node health & uptime, physical Ethernet ports (`1000/100 Mbps`), Wi-Fi radio channels/width/power, firmware status, guest clients, throughput, RSSI & PHY link rate, Top 10 & full per-device aggregated rankings, traffic by band, and Mesh roaming table. |
-| **ClickHouse** *(optional)* | [`dashboard_huawei_clickhouse_en.json`](grafana/dashboard_huawei_clickhouse_en.json) | [`dashboard_huawei_clickhouse_pt-BR.json`](grafana/dashboard_huawei_clickhouse_pt-BR.json) | 30 panels: unified top CPU & Memory (`%`) history + gauges across all Mesh nodes, Mesh uptime, IPv6/guest/firmware stats, physical Ethernet ports & Wi-Fi radio channels, historical throughput, active Mesh inventory table, RSSI history, Top 10 & full per-device aggregated rankings, traffic by band, and exact Mesh roaming transitions. |
+| **Prometheus** | [`dashboard_huawei_prometheus_en.json`](grafana/dashboard_huawei_prometheus_en.json) | [`dashboard_huawei_prometheus_pt-BR.json`](grafana/dashboard_huawei_prometheus_pt-BR.json) | 47 panels: WAN/IPv6/router status, unified top CPU & Memory (`%`) history + gauges across all Mesh nodes, Mesh node health & uptime, physical Ethernet ports (`1000/100 Mbps`), Wi-Fi radio channels/width/power, firmware status, guest clients, total network & Internet WAN speed, dedicated uniform per-client Internet-only (WAN) traffic section, RSSI & PHY link rate, Top 10 & full per-device aggregated rankings, traffic by band, and Mesh roaming table. |
+| **ClickHouse** *(optional)* | [`dashboard_huawei_clickhouse_en.json`](grafana/dashboard_huawei_clickhouse_en.json) | [`dashboard_huawei_clickhouse_pt-BR.json`](grafana/dashboard_huawei_clickhouse_pt-BR.json) | 40 panels: unified top CPU & Memory (`%`) history + gauges across all Mesh nodes, Mesh uptime, IPv6/guest/firmware stats, physical Ethernet ports & Wi-Fi radio channels, historical total network & Internet WAN speed, dedicated uniform per-client Internet-only (WAN) traffic section, active Mesh inventory table, RSSI history, Top 10 & full per-device aggregated rankings, traffic by band, and exact Mesh roaming transitions. |
 
 Import via **Grafana -> Dashboards -> New -> Import**, upload the JSON file, and choose your Prometheus (or ClickHouse) datasource in the top variable selector.
 
